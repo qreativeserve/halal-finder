@@ -295,7 +295,7 @@ export default function App() {
           : null,
       }));
 
-      const merged = [...formatted, ...RESTAURANTS_DATA];
+      const merged = formatted.length > 0 ? formatted : RESTAURANTS_DATA;
       setRestaurants(merged);
       try {
         localStorage.setItem('halalfinder_cached_spots', JSON.stringify(merged));
