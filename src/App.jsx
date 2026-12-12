@@ -31,6 +31,8 @@ import {
   Share2,
   Shield,
   Flag,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
@@ -41,9 +43,9 @@ import SubmitSpotModal from './components/SubmitSpotModal';
 import CommunityReviews from './components/CommunityReviews';
 import AdminModerationModal from './components/AdminModerationModal';
 import ClaimReportModal from './components/ClaimReportModal';
+import AuthModal from './components/AuthModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
-// Menghitung jarak garis lurus antar 2 koordinat GPS (Formula Haversine dalam km)
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -63,7 +65,6 @@ function formatDistance(km) {
   return `${km.toFixed(1)} km`;
 }
 
-// Pin peta kustom berwarna sesuai status kehalalan
 const createCustomPin = (status, isSelected) => {
   const color = HALAL_STATUS_CONFIG[status]?.color || '#059669';
   const scale = isSelected ? 'transform: scale(1.25); z-index: 1000;' : '';
@@ -84,7 +85,6 @@ const createCustomPin = (status, isSelected) => {
   });
 };
 
-// Pin titik biru berdenyut untuk lokasi GPS pengguna
 const userLocationIcon = L.divIcon({
   className: 'user-location-pin',
   html: `
@@ -120,7 +120,12 @@ export default function App() {
   const [lang, setLang] = useState('en');
   const t = UI_TEXT[lang];
 
-  // Memuat cache lokal terlebih dahulu agar tetap bisa diakses saat offline
+  // State Autentikasi (Guest boleh browse, wajib login untuk kontribusi)
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authReasonText, setAuthReasonText] = useState('');
+  const pendingActionRef = useRef(null);
+
   const [restaurants, setRestaurants] = useState(() => {
     try {
       const cached = localStorage.getItem('halalfinder_cached_spots');
@@ -130,7 +135,6 @@ export default function App() {
     }
   });
 
-  // Daftar ID restoran yang disimpan offline oleh wisatawan
   const [savedIds, setSavedIds] = useState(() => {
     try {
       const saved = localStorage.getItem('halalfinder_saved_ids');
@@ -148,20 +152,19 @@ export default function App() {
   const [onlyPrayerRoom, setOnlyPrayerRoom] = useState(false);
   const [onlySaved, setOnlySaved] = useState(false);
 
-  // State lokasi GPS pengguna
-  const [userLocation, setUserLocation] = useState(null); // { lat, lng }
+  const [userLocation, setUserLocation] = useState(null);
   const [locatingUser, setLocatingUser] = useState(false);
 
   const [activeResto, setActiveResto] = useState(null);
   const [detailModalResto, setDetailModalResto] = useState(null);
-  const [claimTargetResto, setClaimTargetResto] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
+  const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [pickedCoords, setPickedCoords] = useState(null);
-
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
-  const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
+  const [claimTargetResto, setClaimTargetResto] = useState(null);
+
   const hasHandledDeepLink = useRef(false);
 
   const [mapView, setMapView] = useState({
@@ -169,7 +172,52 @@ export default function App() {
     zoom: 6,
   });
 
-  // Sinkronisasi daftar restoran dengan Supabase & perbarui cache offline
+  // Pantau sesi login user secara real-time
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setCurrentUser(session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const loggedInUser = session?.user ?? null;
+      setCurrentUser(loggedInUser);
+
+      // Lanjutkan aksi tertunda otomatis begitu user selesai login
+      if (loggedInUser && pendingActionRef.current) {
+        const actionToRun = pendingActionRef.current;
+        pendingActionRef.current = null;
+        actionToRun();
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Helper penjaga aksi: bebas jika sudah login, tampilkan AuthModal jika masih guest
+  const requireAuth = useCallback(
+    (actionFn, customReason = '') => {
+      if (!isSupabaseConfigured || currentUser) {
+        actionFn();
+      } else {
+        pendingActionRef.current = actionFn;
+        setAuthReasonText(customReason);
+        setIsAuthModalOpen(true);
+      }
+    },
+    [currentUser]
+  );
+
+  const handleSignOut = async () => {
+    if (!isSupabaseConfigured) return;
+    await supabase.auth.signOut();
+    setCurrentUser(null);
+  };
+
+  // Sinkronisasi daftar restoran yang sudah disetujui dari Supabase
   const loadFromSupabase = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     const { data, error } = await supabase
@@ -230,7 +278,7 @@ export default function App() {
     return () => clearTimeout(id);
   }, [loadFromSupabase]);
 
-  // Tangkap parameter URL ?spot=<id> agar link yang dibagikan langsung membuka restoran terkait
+  // Tangkap deep link ?spot=<id>
   useEffect(() => {
     if (hasHandledDeepLink.current || restaurants.length === 0) return;
 
@@ -250,7 +298,6 @@ export default function App() {
     }
   }, [restaurants]);
 
-  // Simpan bookmark ke localStorage setiap ada perubahan
   const toggleSaveOffline = (restoId) => {
     setSavedIds((prev) => {
       const next = prev.includes(restoId)
@@ -259,13 +306,12 @@ export default function App() {
       try {
         localStorage.setItem('halalfinder_saved_ids', JSON.stringify(next));
       } catch {
-        // Abaikan error storage
+        // Abaikan
       }
       return next;
     });
   };
 
-  // Tombol "Near Me" untuk mendeteksi GPS wisatawan & mengurutkan terdekat
   const handleFindNearMe = () => {
     if (!navigator.geolocation) {
       alert(t.gpsErrorMsg);
@@ -292,7 +338,7 @@ export default function App() {
     );
   };
 
-  // Daftar negara unik otomatis dari seluruh data restoran
+  // Daftar negara & kota dinamis dari seluruh data restoran
   const availableCountries = useMemo(() => {
     const set = new Set(
       restaurants.map((r) => r.country || 'Japan').filter(Boolean)
@@ -300,7 +346,6 @@ export default function App() {
     return Array.from(set).sort();
   }, [restaurants]);
 
-  // Daftar kota unik sesuai negara yang sedang dipilih
   const availableCities = useMemo(() => {
     const source =
       selectedCountry === 'all'
@@ -311,7 +356,6 @@ export default function App() {
     return Array.from(set).sort();
   }, [restaurants, selectedCountry]);
 
-  // Arahkan kamera peta otomatis ke titik rata-rata restoran di negara/kota pilihan
   const flyToLocationGroup = (countryVal, cityVal) => {
     if (countryVal === 'all' && cityVal === 'all') {
       setMapView({ center: [28.0, 95.0], zoom: 3 });
@@ -348,7 +392,6 @@ export default function App() {
     flyToLocationGroup(selectedCountry, newCity);
   };
 
-  // Filter & hitung jarak restoran secara real-time
   const filteredRestaurants = useMemo(() => {
     const q = searchQuery.toLowerCase();
 
@@ -359,7 +402,8 @@ export default function App() {
           resto.cuisine.en.toLowerCase().includes(q) ||
           resto.cuisine.id.toLowerCase().includes(q) ||
           resto.area.toLowerCase().includes(q) ||
-          resto.city.toLowerCase().includes(q);
+          resto.city.toLowerCase().includes(q) ||
+          (resto.country || 'Japan').toLowerCase().includes(q);
 
         const matchesCountry =
           selectedCountry === 'all' ||
@@ -397,7 +441,6 @@ export default function App() {
           : null,
       }));
 
-    // Jika GPS aktif, urutkan otomatis dari jarak paling dekat
     if (userLocation) {
       filtered.sort((a, b) => a.distanceKm - b.distanceKm);
     }
@@ -456,7 +499,10 @@ export default function App() {
         if (r.id !== restoId) return r;
         const updatedCount = (r.reviewCount || 1) + 1;
         const updatedRating = Number(
-          (((r.rating || 5) * (r.reviewCount || 1) + newRating) / updatedCount).toFixed(1)
+          (
+            ((r.rating || 5) * (r.reviewCount || 1) + newRating) /
+            updatedCount
+          ).toFixed(1)
         );
         return { ...r, rating: updatedRating, reviewCount: updatedCount };
       })
@@ -469,12 +515,17 @@ export default function App() {
     return <Sparkles className="w-3.5 h-3.5" />;
   };
 
+  const userDisplayName =
+    currentUser?.user_metadata?.full_name ||
+    currentUser?.email?.split('@')[0] ||
+    'User';
+
   return (
     <div className="flex flex-col h-screen bg-slate-50 text-slate-800 overflow-hidden">
       {/* HEADER & FILTER BAR */}
       <header className="bg-white border-b border-slate-200 px-4 py-3 z-20 shadow-xs">
         <div className="max-w-7xl mx-auto flex flex-col gap-3">
-          {/* Baris 1: Brand + Search + Near Me + Kota + Bahasa + Tambah Tempat */}
+          {/* Baris 1: Brand + Search + Near Me + Negara/Kota + Bahasa + Aksi + Akun */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
@@ -489,7 +540,7 @@ export default function App() {
             </div>
 
             {/* Input Pencarian */}
-            <div className="relative flex-1 min-w-[200px] max-w-md">
+            <div className="relative flex-1 min-w-[190px] max-w-sm">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -500,9 +551,9 @@ export default function App() {
               />
             </div>
 
-            {/* Kontrol Lokasi, Kota, Bahasa & Tambah Tempat */}
+            {/* Kontrol Navigasi & Akun */}
             <div className="flex items-center gap-2 overflow-x-auto">
-              {/* TOMBOL NEAR ME (GPS) */}
+              {/* Tombol GPS Near Me */}
               <button
                 onClick={handleFindNearMe}
                 disabled={locatingUser}
@@ -527,7 +578,7 @@ export default function App() {
                   onChange={(e) => handleCountryChange(e.target.value)}
                   className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
                 >
-                  <option value="all">{t.allCountries}</option>
+                  <option value="all">{t.allCountries || 'All Countries'}</option>
                   {availableCountries.map((country) => (
                     <option key={country} value={country}>
                       {country}
@@ -540,7 +591,7 @@ export default function App() {
                   onChange={(e) => handleCityChange(e.target.value)}
                   className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
                 >
-                  <option value="all">{t.allCities}</option>
+                  <option value="all">{t.allCities || 'All Cities'}</option>
                   {availableCities.map((city) => (
                     <option key={city} value={city}>
                       {city}
@@ -548,8 +599,6 @@ export default function App() {
                   ))}
                 </select>
               </div>
-
-              <div className="h-5 w-px bg-slate-200 mx-0.5" />
 
               {/* Switch Bahasa EN / ID */}
               <div
@@ -579,19 +628,67 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Tombol Tambah Restoran / Promo */}
+              {/* Tombol Tambah Restoran / Promo (Wajib Login) */}
               <button
-                onClick={() => setIsSubmitModalOpen(true)}
+                onClick={() =>
+                  requireAuth(
+                    () => setIsSubmitModalOpen(true),
+                    lang === 'id'
+                      ? 'Masuk sebentar untuk menambahkan restoran halal atau promo usaha baru.'
+                      : 'Sign in briefly to submit a new halal restaurant or business promo.'
+                  )
+                }
                 className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {t.submitSpotBtn}
               </button>
 
-              {/* Tombol Admin */}
+              {/* Status Login / Profil User di Pojok Kanan */}
+              {currentUser ? (
+                <div className="flex items-center gap-1.5 pl-1">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                    {currentUser.user_metadata?.avatar_url ? (
+                      <img
+                        src={currentUser.user_metadata.avatar_url}
+                        alt={userDisplayName}
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center uppercase">
+                        {userDisplayName.charAt(0)}
+                      </span>
+                    )}
+                    <span className="max-w-[90px] truncate">
+                      {userDisplayName}
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleSignOut}
+                    title={lang === 'id' ? 'Keluar Akun' : 'Sign Out'}
+                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 transition cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    pendingActionRef.current = null;
+                    setAuthReasonText('');
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {lang === 'id' ? 'Masuk' : 'Sign In'}
+                </button>
+              )}
+
+              {/* Tombol Moderasi Admin */}
               <button
                 onClick={() => setIsAdminModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
                 title={t.adminTitle}
               >
                 <Shield className="w-3.5 h-3.5" />
@@ -630,7 +727,6 @@ export default function App() {
 
             <div className="h-4 w-px bg-slate-200 mx-1" />
 
-            {/* Filter Promo */}
             <button
               onClick={() => setOnlyPromo(!onlyPromo)}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
@@ -643,7 +739,6 @@ export default function App() {
               {t.hasPromo} ({restaurants.filter((r) => r.promo).length})
             </button>
 
-            {/* Filter Musala */}
             <button
               onClick={() => setOnlyPrayerRoom(!onlyPrayerRoom)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
@@ -655,7 +750,6 @@ export default function App() {
               {t.hasPrayerRoom}
             </button>
 
-            {/* Filter Tersimpan Offline */}
             <button
               onClick={() => setOnlySaved(!onlySaved)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
@@ -692,7 +786,8 @@ export default function App() {
                   setOnlyPromo(false);
                   setOnlyPrayerRoom(false);
                   setOnlySaved(false);
-                  handleCountryChange('all');
+                  setSelectedCountry('all');
+                  setSelectedCity('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-emerald-700 hover:underline font-medium cursor-pointer"
@@ -726,7 +821,6 @@ export default function App() {
                         : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
                     }`}
                   >
-                    {/* Lencana Status Halal, Jarak GPS & Tombol Simpan Offline */}
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
@@ -770,7 +864,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Nama & Jenis Masakan */}
                     <h2 className="font-bold text-sm text-slate-900">
                       {resto.name}
                     </h2>
@@ -778,7 +871,6 @@ export default function App() {
                       {resto.cuisine[lang]} • {resto.area}, {resto.city}
                     </p>
 
-                    {/* Banner Promo jika tersedia */}
                     {resto.promo && (
                       <div className="mt-2.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-rose-700 text-xs font-medium truncate">
@@ -793,7 +885,6 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Info Tambahan & Tombol Detail */}
                     <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2 text-slate-500">
                         <span className="inline-flex items-center gap-1">
@@ -832,19 +923,25 @@ export default function App() {
             className="w-full h-full"
           >
             <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              attribution='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
             <MapController center={mapView.center} zoom={mapView.zoom} />
 
             <MainMapRightClickHandler
-              onRightClickMap={(coords) => {
-                setPickedCoords(coords);
-                setIsSubmitModalOpen(true);
-              }}
+              onRightClickMap={(coords) =>
+                requireAuth(
+                  () => {
+                    setPickedCoords(coords);
+                    setIsSubmitModalOpen(true);
+                  },
+                  lang === 'id'
+                    ? 'Masuk terlebih dahulu untuk menandai lokasi restoran halal baru di peta.'
+                    : 'Sign in first to pin a new halal restaurant on the map.'
+                )
+              }
             />
 
-            {/* Marker Posisi GPS Pengguna */}
             {userLocation && (
               <Marker
                 position={[userLocation.lat, userLocation.lng]}
@@ -858,7 +955,6 @@ export default function App() {
               </Marker>
             )}
 
-            {/* Marker Semua Restoran Halal */}
             {filteredRestaurants.map((resto) => {
               const statusCfg = HALAL_STATUS_CONFIG[resto.halalStatus];
               return (
@@ -929,7 +1025,7 @@ export default function App() {
         </section>
       </main>
 
-      {/* MODAL DETAIL RESTORAN, BUKTI HALAL & KLAIM PROMO */}
+      {/* MODAL DETAIL RESTORAN, BUKTI HALAL, PROMO & ULASAN */}
       {detailModalResto && (
         <div
           onClick={() => setDetailModalResto(null)}
@@ -981,7 +1077,6 @@ export default function App() {
                 {detailModalResto.verificationNote[lang]}
               </p>
 
-              {/* Tampilkan Foto Sertifikat / Menu jika ada */}
               {detailModalResto.certificateUrl && (
                 <div className="pt-1.5">
                   <p className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1 mb-1.5">
@@ -1070,36 +1165,28 @@ export default function App() {
               </div>
             </div>
 
-            {/* Bagian Ulasan Komunitas & Bukti Foto */}
+            {/* Bagian Ulasan Komunitas (Wajib Login saat klik + Add Review) */}
             <CommunityReviews
-              key={detailModalResto.id}
+              key={`${detailModalResto.id}-${currentUser?.id || 'guest'}`}
               restaurantId={detailModalResto.id}
               lang={lang}
+              currentUser={currentUser}
+              onRequireLogin={(resumeReviewFn) =>
+                requireAuth(
+                  resumeReviewFn,
+                  lang === 'id'
+                    ? 'Masuk sebentar untuk membagikan ulasan atau foto bukti halal.'
+                    : 'Sign in briefly to share a review or halal proof photo.'
+                )
+              }
               onReviewAdded={handleReviewAdded}
             />
 
-            {/* Tombol Aksi: Bagikan + Simpan Offline + Buka Google Maps */}
-            <div className="pt-2 flex flex-wrap gap-2.5">
-              <button
-                onClick={() => handleShareResto(detailModalResto)}
-                className="py-2.5 px-3.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                {sharedLinkCopied ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600" />
-                    {t.linkCopied}
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-4 h-4" />
-                    {t.shareBtn}
-                  </>
-                )}
-              </button>
-
+            {/* Baris Tombol Aksi */}
+            <div className="pt-2 flex flex-wrap gap-2">
               <button
                 onClick={() => toggleSaveOffline(detailModalResto.id)}
-                className={`py-2.5 px-4 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`py-2.5 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
                   savedIds.includes(detailModalResto.id)
                     ? 'bg-amber-50 border-amber-300 text-amber-700'
                     : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
@@ -1118,12 +1205,36 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => setClaimTargetResto(detailModalResto)}
+                onClick={() => handleShareResto(detailModalResto)}
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                {sharedLinkCopied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-600" />
+                    {t.linkCopied}
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-4 h-4" />
+                    {t.shareBtn}
+                  </>
+                )}
+              </button>
+
+              <button
+                onClick={() =>
+                  requireAuth(
+                    () => setClaimTargetResto(detailModalResto),
+                    lang === 'id'
+                      ? 'Masuk untuk mengklaim kepemilikan usaha atau melaporkan pembaruan.'
+                      : 'Sign in to claim business ownership or report an update.'
+                  )
+                }
                 className="py-2.5 px-3 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1 transition cursor-pointer"
                 title={t.claimModalTitle}
               >
                 <Flag className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t.claimReportBtn}</span>
+                <span>{t.claimReportBtn}</span>
               </button>
 
               <a
@@ -1132,7 +1243,7 @@ export default function App() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition"
+                className="flex-1 min-w-[170px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition"
               >
                 <Navigation className="w-4 h-4" />
                 {t.openMapsBtn}
@@ -1152,6 +1263,7 @@ export default function App() {
           }}
           initialCoords={pickedCoords}
           lang={lang}
+          currentUser={currentUser}
           onSuccess={(newSpot) => {
             setRestaurants((prev) => {
               const updated = [newSpot, ...prev];
@@ -1170,7 +1282,7 @@ export default function App() {
         />
       )}
 
-      {/* MODAL MODERASI ADMIN & KELOLA PROMO */}
+      {/* MODAL MODERASI ADMIN */}
       <AdminModerationModal
         isOpen={isAdminModalOpen}
         onClose={() => setIsAdminModalOpen(false)}
@@ -1179,11 +1291,22 @@ export default function App() {
       />
 
       {/* MODAL KLAIM USAHA & LAPORAN PERUBAHAN */}
-      <ClaimReportModal
-        isOpen={Boolean(claimTargetResto)}
-        onClose={() => setClaimTargetResto(null)}
-        restaurant={claimTargetResto}
+      {claimTargetResto && (
+        <ClaimReportModal
+          isOpen={Boolean(claimTargetResto)}
+          onClose={() => setClaimTargetResto(null)}
+          restaurant={claimTargetResto}
+          lang={lang}
+          currentUser={currentUser}
+        />
+      )}
+
+      {/* MODAL LOGIN KONTRIBUTOR */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
         lang={lang}
+        reasonText={authReasonText}
       />
     </div>
   );

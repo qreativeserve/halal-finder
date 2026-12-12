@@ -10,12 +10,25 @@ import {
 import { UI_TEXT } from '../data/restaurants';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
-export default function ClaimReportModal({ isOpen, onClose, restaurant, lang }) {
+export default function ClaimReportModal({
+  isOpen,
+  onClose,
+  restaurant,
+  lang,
+  currentUser,
+}) {
   const t = UI_TEXT[lang];
 
   const [reportType, setReportType] = useState('claim'); // 'claim' | 'report'
-  const [contactName, setContactName] = useState('');
-  const [contactInfo, setContactInfo] = useState('');
+  const [contactName, setContactName] = useState(
+    () =>
+      currentUser?.user_metadata?.full_name ||
+      currentUser?.email?.split('@')[0] ||
+      ''
+  );
+  const [contactInfo, setContactInfo] = useState(
+    () => currentUser?.email || ''
+  );
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -39,6 +52,7 @@ export default function ClaimReportModal({ isOpen, onClose, restaurant, lang }) 
 
     try {
       const payload = {
+        user_id: currentUser?.id || null,
         restaurant_id: String(restaurant.id),
         restaurant_name: restaurant.name,
         report_type: reportType,

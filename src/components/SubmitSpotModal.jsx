@@ -138,6 +138,7 @@ export default function SubmitSpotModal({
   lang,
   onSuccess,
   initialCoords,
+  currentUser,
 }) {
   const t = UI_TEXT[lang];
 
@@ -354,6 +355,7 @@ export default function SubmitSpotModal({
       const finalPromoId = form.promoTitleId.trim() || form.promoTitleEn.trim();
 
       const dbPayload = {
+        user_id: currentUser?.id || null,
         name: form.name.trim(),
         country: form.country.trim(),
         city: form.city.trim(),
@@ -395,6 +397,7 @@ export default function SubmitSpotModal({
       const newRestoForMap = {
         id: insertedId,
         name: dbPayload.name,
+        country: dbPayload.country,
         city: dbPayload.city,
         area: dbPayload.area,
         cuisine: {

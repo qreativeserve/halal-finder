@@ -59,6 +59,8 @@ const INITIAL_SAMPLE_REVIEWS = {
 export default function CommunityReviews({
   restaurantId,
   lang,
+  currentUser,
+  onRequireLogin,
   onReviewAdded,
 }) {
   const t = UI_TEXT[lang];
@@ -69,7 +71,12 @@ export default function CommunityReviews({
   const [showForm, setShowForm] = useState(false);
 
   // State form ulasan baru
-  const [reviewerName, setReviewerName] = useState('');
+  const [reviewerName, setReviewerName] = useState(
+    () =>
+      currentUser?.user_metadata?.full_name ||
+      currentUser?.email?.split('@')[0] ||
+      ''
+  );
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [verificationTag, setVerificationTag] = useState('');
@@ -118,6 +125,20 @@ export default function CommunityReviews({
     };
   }, [restaurantId, storageKey]);
 
+  const handleToggleReviewForm = () => {
+    if (showForm) {
+      setShowForm(false);
+      return;
+    }
+
+    if (isSupabaseConfigured && !currentUser && onRequireLogin) {
+      onRequireLogin(() => setShowForm(true));
+      return;
+    }
+
+    setShowForm(true);
+  };
+
   const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (!reviewerName.trim() || !comment.trim()) return;
@@ -137,6 +158,7 @@ export default function CommunityReviews({
       }
 
       const newReviewPayload = {
+        user_id: currentUser?.id || null,
         restaurant_id: restaurantId,
         reviewer_name: reviewerName.trim(),
         rating: Number(rating),
@@ -218,7 +240,7 @@ export default function CommunityReviews({
 
         <button
           type="button"
-          onClick={() => setShowForm(!showForm)}
+          onClick={handleToggleReviewForm}
           className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
             showForm
               ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
