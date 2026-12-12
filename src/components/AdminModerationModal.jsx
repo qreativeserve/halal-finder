@@ -212,24 +212,31 @@ export default function AdminModerationModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[1150] flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]"
+        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88dvh]"
       >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              {t.adminTitle}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">{t.adminSubtitle}</p>
+        {/* Header Ringkas */}
+        <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                {t.adminTitle}
+              </h2>
+              <p className="text-[11px] text-slate-500 truncate">
+                {t.adminSubtitle}
+              </p>
+            </div>
           </div>
+
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -275,53 +282,53 @@ export default function AdminModerationModal({
         ) : (
           /* ISI PANEL MODERASI */
           <div className="flex flex-col flex-1 overflow-hidden">
-            {/* Tab Navigasi */}
-            <div className="px-6 pt-3 border-b border-slate-200 flex items-center gap-4 bg-slate-50">
+            {/* Tab Navigasi Satu Baris Rapi di HP */}
+            <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/70 px-2 pt-1.5 shrink-0">
               <button
                 onClick={() => setActiveTab('pending')}
-                className={`pb-3 text-xs font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                className={`pb-2.5 pt-1.5 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   activeTab === 'pending'
                     ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <span>{t.tabPending}</span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px]">
+                <span>Pending</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px]">
                   {pendingRows.length}
                 </span>
               </button>
 
               <button
                 onClick={() => setActiveTab('published')}
-                className={`pb-3 text-xs font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                className={`pb-2.5 pt-1.5 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   activeTab === 'published'
                     ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <span>{t.tabPublished}</span>
-                <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px]">
+                <span>Published</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px]">
                   {publishedRows.length}
                 </span>
               </button>
 
               <button
                 onClick={() => setActiveTab('reports')}
-                className={`pb-3 text-xs font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                className={`pb-2.5 pt-1.5 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   activeTab === 'reports'
                     ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <span>{t.tabReports}</span>
-                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px]">
+                <span>Reports</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px]">
                   {reports.filter((r) => r.status === 'open').length}
                 </span>
               </button>
             </div>
 
             {/* Daftar Data dari Supabase */}
-            <div className="p-6 overflow-y-auto space-y-3 text-xs flex-1">
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs flex-1">
               {!isSupabaseConfigured ? (
                 <p className="text-center text-slate-500 py-8">
                   Supabase .env is not configured yet.

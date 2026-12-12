@@ -138,6 +138,12 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMyActivityOpen, setIsMyActivityOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  }, []);
   const [authReasonText, setAuthReasonText] = useState('');
   const pendingActionRef = useRef(null);
 
@@ -349,7 +355,7 @@ export default function App() {
 
   const handleFindNearMe = () => {
     if (!navigator.geolocation) {
-      alert(t.gpsErrorMsg);
+      showToast(t.gpsErrorMsg, 'error');
       return;
     }
     setLocatingUser(true);
@@ -366,7 +372,7 @@ export default function App() {
         setLocatingUser(false);
       },
       () => {
-        alert(t.gpsErrorMsg);
+        showToast(t.gpsErrorMsg, 'error');
         setLocatingUser(false);
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -579,6 +585,27 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-dvh bg-slate-50 text-slate-800 overflow-hidden">
+      {/* TOAST NOTIFIKASI MODERN */}
+      {toast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[1300] w-[92%] max-w-md">
+          <div
+            className={`px-4 py-3 rounded-2xl shadow-xl border text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 ${
+              toast.type === 'error'
+                ? 'bg-rose-600 text-white border-rose-500'
+                : 'bg-slate-900 text-white border-slate-700'
+            }`}
+          >
+            <span>{toast.message}</span>
+            <button
+              onClick={() => setToast(null)}
+              className="text-white/70 hover:text-white text-xs font-bold cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* HEADER RINGKAS & RESPONSIF */}
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3.5 sm:px-5 py-2.5 z-20 shadow-2xs shrink-0">
         <div className="w-full flex flex-col gap-2">
@@ -1135,12 +1162,12 @@ export default function App() {
         </section>
 
         {/* TOMBOL MENGAMBANG GANTI MODE MAP / LIST DI HP */}
-        <div className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[1001]">
+        <div className="md:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[450]">
           <button
             onClick={() =>
               setMobileView(mobileView === 'map' ? 'list' : 'map')
             }
-            className="px-4 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-bold shadow-lg border border-slate-700/60 flex items-center gap-2 active:scale-95 transition cursor-pointer"
+            className="px-5 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-bold shadow-lg border border-slate-700/60 flex items-center gap-2 active:scale-95 transition cursor-pointer"
           >
             {mobileView === 'map' ? (
               <>
@@ -1400,20 +1427,25 @@ export default function App() {
           initialCoords={pickedCoords}
           lang={lang}
           currentUser={currentUser}
+          onNotify={showToast}
           onSuccess={(newSpot) => {
-            setRestaurants((prev) => {
-              const updated = [newSpot, ...prev];
-              try {
-                localStorage.setItem(
-                  'halalfinder_cached_spots',
-                  JSON.stringify(updated)
-                );
-              } catch {
-                // Abaikan
-              }
-              return updated;
-            });
-            handleRestoSelect(newSpot);
+            if (newSpot) {
+              setRestaurants((prev) => {
+                const updated = [newSpot, ...prev];
+                try {
+                  localStorage.setItem(
+                    'halalfinder_cached_spots',
+                    JSON.stringify(updated)
+                  );
+                } catch {
+                  // Abaikan
+                }
+                return updated;
+              });
+              handleRestoSelect(newSpot);
+            } else {
+              loadFromSupabase();
+            }
           }}
         />
       )}

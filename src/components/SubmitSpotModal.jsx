@@ -137,6 +137,7 @@ export default function SubmitSpotModal({
   onClose,
   lang,
   onSuccess,
+  onNotify,
   initialCoords,
   currentUser,
 }) {
@@ -438,13 +439,17 @@ export default function SubmitSpotModal({
       };
 
       if (isSupabaseConfigured) {
-        alert(t.pendingNotice);
+        onNotify?.(t.pendingNotice, 'success');
+        onSuccess?.(null);
       } else {
-        onSuccess(newRestoForMap);
+        onNotify?.(t.submitSuccess, 'success');
+        onSuccess?.(newRestoForMap);
       }
       onClose();
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to save data. Please try again.');
+      const msg = err.message || 'Failed to save data. Please try again.';
+      setErrorMsg(msg);
+      onNotify?.(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -458,11 +463,11 @@ export default function SubmitSpotModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[1150] flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92vh]"
+        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh]"
       >
         {/* Header Modal */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
