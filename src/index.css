@@ -10,3 +10,12 @@
 .leaflet-popup-content {
   margin: 12px 14px;
 }
+
+/* Sembunyikan scrollbar horizontal pada deretan filter chip */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

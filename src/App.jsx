@@ -22,7 +22,6 @@ import {
   Copy,
   Check,
   Utensils,
-  Globe,
   Plus,
   LocateFixed,
   Bookmark,
@@ -33,6 +32,9 @@ import {
   Flag,
   LogIn,
   LogOut,
+  Map as MapIcon,
+  List,
+  ChevronRight,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
@@ -72,7 +74,7 @@ const createCustomPin = (status, isSelected) => {
   return L.divIcon({
     className: 'custom-halal-pin',
     html: `
-      <div style="${scale} transition: all 0.2s ease;">
+      <div style="${scale} transition: all 0.2s ease; filter: drop-shadow(0 3px 5px rgba(0,0,0,0.25));">
         <svg width="36" height="44" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M18 0C8.05888 0 0 8.05888 0 18C0 30.5 18 44 18 44C18 44 36 30.5 36 18C36 8.05888 27.9411 0 18 0Z" fill="${color}"/>
           <circle cx="18" cy="17" r="7" fill="white"/>
@@ -97,11 +99,18 @@ const userLocationIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-function MapController({ center, zoom }) {
+function MapController({ center, zoom, mobileView }) {
   const map = useMap();
   useEffect(() => {
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [map, mobileView]);
+
+  useEffect(() => {
     if (center) {
-      map.flyTo(center, zoom, { duration: 1.0 });
+      map.flyTo(center, zoom, { duration: 0.9 });
     }
   }, [center, zoom, map]);
   return null;
@@ -120,7 +129,10 @@ export default function App() {
   const [lang, setLang] = useState('en');
   const t = UI_TEXT[lang];
 
-  // State Autentikasi (Guest boleh browse, wajib login untuk kontribusi)
+  // Mode tampilan di HP: 'map' (Peta penuh + kartu mengambang) atau 'list' (Daftar penuh)
+  const [mobileView, setMobileView] = useState('map');
+
+  // State Autentikasi
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authReasonText, setAuthReasonText] = useState('');
@@ -172,7 +184,6 @@ export default function App() {
     zoom: 6,
   });
 
-  // Pantau sesi login user secara real-time
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
@@ -186,7 +197,6 @@ export default function App() {
       const loggedInUser = session?.user ?? null;
       setCurrentUser(loggedInUser);
 
-      // Lanjutkan aksi tertunda otomatis begitu user selesai login
       if (loggedInUser && pendingActionRef.current) {
         const actionToRun = pendingActionRef.current;
         pendingActionRef.current = null;
@@ -197,7 +207,6 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Helper penjaga aksi: bebas jika sudah login, tampilkan AuthModal jika masih guest
   const requireAuth = useCallback(
     (actionFn, customReason = '') => {
       if (!isSupabaseConfigured || currentUser) {
@@ -217,7 +226,6 @@ export default function App() {
     setCurrentUser(null);
   };
 
-  // Sinkronisasi daftar restoran yang sudah disetujui dari Supabase
   const loadFromSupabase = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     const { data, error } = await supabase
@@ -266,7 +274,7 @@ export default function App() {
       try {
         localStorage.setItem('halalfinder_cached_spots', JSON.stringify(merged));
       } catch {
-        // Abaikan jika kuota storage penuh
+        // Abaikan
       }
     }
   }, []);
@@ -278,7 +286,6 @@ export default function App() {
     return () => clearTimeout(id);
   }, [loadFromSupabase]);
 
-  // Tangkap deep link ?spot=<id>
   useEffect(() => {
     if (hasHandledDeepLink.current || restaurants.length === 0) return;
 
@@ -338,7 +345,6 @@ export default function App() {
     );
   };
 
-  // Daftar negara & kota dinamis dari seluruh data restoran
   const availableCountries = useMemo(() => {
     const set = new Set(
       restaurants.map((r) => r.country || 'Japan').filter(Boolean)
@@ -462,6 +468,7 @@ export default function App() {
   const handleRestoSelect = (resto) => {
     setActiveResto(resto);
     setMapView({ center: [resto.lat, resto.lng], zoom: 15 });
+    setMobileView('map');
   };
 
   const handleCopyPromo = (code) => {
@@ -520,115 +527,66 @@ export default function App() {
     currentUser?.email?.split('@')[0] ||
     'User';
 
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    onlyPromo ||
+    onlyPrayerRoom ||
+    onlySaved ||
+    selectedCountry !== 'all' ||
+    selectedCity !== 'all' ||
+    Boolean(searchQuery);
+
+  const resetAllFilters = () => {
+    setStatusFilter('all');
+    setOnlyPromo(false);
+    setOnlyPrayerRoom(false);
+    setOnlySaved(false);
+    setSelectedCountry('all');
+    setSelectedCity('all');
+    setSearchQuery('');
+  };
+
+  // Kartu pratinjau mengambang di HP saat berada di mode Peta
+  const mobilePreviewResto = activeResto || filteredRestaurants[0] || null;
+
   return (
-    <div className="flex flex-col h-screen bg-slate-50 text-slate-800 overflow-hidden">
-      {/* HEADER & FILTER BAR */}
-      <header className="bg-white border-b border-slate-200 px-4 py-3 z-20 shadow-xs">
-        <div className="max-w-7xl mx-auto flex flex-col gap-3">
-          {/* Baris 1: Brand + Search + Near Me + Negara/Kota + Bahasa + Aksi + Akun */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-                <Utensils className="w-5 h-5" />
+    <div className="flex flex-col h-dvh bg-slate-50 text-slate-800 overflow-hidden">
+      {/* HEADER RINGKAS & RESPONSIF */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3.5 sm:px-5 py-2.5 z-20 shadow-2xs shrink-0">
+        <div className="max-w-7xl mx-auto flex flex-col gap-2">
+          {/* Baris 1: Brand Ringkas + Tombol Aksi Utama (Selalu Terlihat Utuh di HP) */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white flex items-center justify-center shadow-xs shrink-0">
+                <Utensils className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div>
-                <h1 className="font-bold text-base leading-tight text-slate-900">
-                  HalalFinder Global
-                </h1>
-                <p className="text-xs text-slate-500">{t.subtitle}</p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 truncate">
+                    HalalFinder
+                  </h1>
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold uppercase tracking-wide">
+                    Global
+                  </span>
+                </div>
+                <p className="hidden sm:block text-[11px] text-slate-500 truncate">
+                  {t.subtitle}
+                </p>
               </div>
             </div>
 
-            {/* Input Pencarian */}
-            <div className="relative flex-1 min-w-[190px] max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.searchPlaceholder}
-                className="w-full pl-9 pr-4 py-2 text-sm bg-slate-100 border border-transparent focus:bg-white focus:border-emerald-500 rounded-xl outline-none transition"
-              />
-            </div>
-
-            {/* Kontrol Navigasi & Akun */}
-            <div className="flex items-center gap-2 overflow-x-auto">
-              {/* Tombol GPS Near Me */}
+            {/* Tombol Aksi Kanan: Bahasa + Tambah + Login/Profil + Admin */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Toggle Bahasa Ringkas */}
               <button
-                onClick={handleFindNearMe}
-                disabled={locatingUser}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap border transition cursor-pointer ${
-                  userLocation
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                    : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
-                }`}
+                onClick={() => setLang(lang === 'en' ? 'id' : 'en')}
+                className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                title="Switch Language (EN / ID)"
               >
-                {locatingUser ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <LocateFixed className="w-3.5 h-3.5" />
-                )}
-                {locatingUser ? t.locatingBtn : t.nearMeBtn}
+                {lang.toUpperCase()}
               </button>
 
-              {/* Dropdown Negara & Kota Dinamis */}
-              <div className="flex items-center gap-1.5">
-                <select
-                  value={selectedCountry}
-                  onChange={(e) => handleCountryChange(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
-                >
-                  <option value="all">{t.allCountries || 'All Countries'}</option>
-                  {availableCountries.map((country) => (
-                    <option key={country} value={country}>
-                      {country}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={selectedCity}
-                  onChange={(e) => handleCityChange(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
-                >
-                  <option value="all">{t.allCities || 'All Cities'}</option>
-                  {availableCities.map((city) => (
-                    <option key={city} value={city}>
-                      {city}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Switch Bahasa EN / ID */}
-              <div
-                className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200"
-                title="Switch Language / Ganti Bahasa"
-              >
-                <Globe className="w-3.5 h-3.5 text-slate-500 ml-2 mr-1" />
-                <button
-                  onClick={() => setLang('en')}
-                  className={`px-2 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                    lang === 'en'
-                      ? 'bg-white text-emerald-700 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  EN
-                </button>
-                <button
-                  onClick={() => setLang('id')}
-                  className={`px-2 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                    lang === 'id'
-                      ? 'bg-white text-emerald-700 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  ID
-                </button>
-              </div>
-
-              {/* Tombol Tambah Restoran / Promo (Wajib Login) */}
+              {/* Tombol Tambah Tempat / Promo */}
               <button
                 onClick={() =>
                   requireAuth(
@@ -638,16 +596,19 @@ export default function App() {
                       : 'Sign in briefly to submit a new halal restaurant or business promo.'
                   )
                 }
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {t.submitSpotBtn}
+                <span className="sm:hidden">
+                  {lang === 'id' ? 'Tambah' : 'Add'}
+                </span>
+                <span className="hidden sm:inline">{t.submitSpotBtn}</span>
               </button>
 
-              {/* Status Login / Profil User di Pojok Kanan */}
+              {/* Tombol Sign In / Profil Akun */}
               {currentUser ? (
-                <div className="flex items-center gap-1.5 pl-1">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
                     {currentUser.user_metadata?.avatar_url ? (
                       <img
                         src={currentUser.user_metadata.avatar_url}
@@ -659,7 +620,7 @@ export default function App() {
                         {userDisplayName.charAt(0)}
                       </span>
                     )}
-                    <span className="max-w-[90px] truncate">
+                    <span className="hidden sm:inline max-w-[85px] truncate">
                       {userDisplayName}
                     </span>
                   </div>
@@ -678,129 +639,183 @@ export default function App() {
                     setAuthReasonText('');
                     setIsAuthModalOpen(true);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  {lang === 'id' ? 'Masuk' : 'Sign In'}
+                  <LogIn className="w-3.5 h-3.5 text-slate-500" />
+                  <span>{lang === 'id' ? 'Masuk' : 'Sign In'}</span>
                 </button>
               )}
 
-              {/* Tombol Moderasi Admin */}
+              {/* Tombol Admin (Ikon di HP, Teks di Desktop) */}
               <button
                 onClick={() => setIsAdminModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
                 title={t.adminTitle}
               >
                 <Shield className="w-3.5 h-3.5" />
-                {t.adminBtn}
+                <span className="hidden md:inline">{t.adminBtn}</span>
               </button>
             </div>
           </div>
 
-          {/* Baris 2: Filter Status Kehalalan, Promo, Musala & Tersimpan */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
-                statusFilter === 'all'
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {t.allStatus}
-            </button>
+          {/* Baris 2: Pencarian Terpadu + Near Me + Chip Filter Horizontal Halus */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            {/* Search Box + Near Me terintegrasi */}
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.searchPlaceholder}
+                  className="w-full pl-8 pr-7 py-1.5 text-xs sm:text-sm bg-slate-100/90 border border-slate-200/70 focus:bg-white focus:border-emerald-500 rounded-xl outline-none transition"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
-            {Object.entries(HALAL_STATUS_CONFIG).map(([key, cfg]) => (
               <button
-                key={key}
-                onClick={() => setStatusFilter(key)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
-                  statusFilter === key
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                onClick={handleFindNearMe}
+                disabled={locatingUser}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0 border transition cursor-pointer ${
+                  userLocation
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                    : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
                 }`}
               >
-                <span className={`w-2 h-2 rounded-full ${cfg.dotColor}`} />
-                {cfg.label[lang]}
+                {locatingUser ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LocateFixed className="w-3.5 h-3.5" />
+                )}
+                <span>{locatingUser ? '...' : t.nearMeBtn}</span>
               </button>
-            ))}
+            </div>
 
-            <div className="h-4 w-px bg-slate-200 mx-1" />
+            {/* Deretan Chip Filter Horizontal (Tanpa Scrollbar Kasar) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {/* Dropdown Negara */}
+              <select
+                value={selectedCountry}
+                onChange={(e) => handleCountryChange(e.target.value)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">{t.allCountries || 'All Countries'}</option>
+                {availableCountries.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
 
-            <button
-              onClick={() => setOnlyPromo(!onlyPromo)}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
-                onlyPromo
-                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-              }`}
-            >
-              <Tag className="w-3.5 h-3.5" />
-              {t.hasPromo} ({restaurants.filter((r) => r.promo).length})
-            </button>
+              {/* Dropdown Kota */}
+              <select
+                value={selectedCity}
+                onChange={(e) => handleCityChange(e.target.value)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">{t.allCities || 'All Cities'}</option>
+                {availableCities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
 
-            <button
-              onClick={() => setOnlyPrayerRoom(!onlyPrayerRoom)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
-                onlyPrayerRoom
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {t.hasPrayerRoom}
-            </button>
+              {/* Chip Status Kehalalan */}
+              {Object.entries(HALAL_STATUS_CONFIG).map(([key, cfg]) => {
+                const active = statusFilter === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setStatusFilter(active ? 'all' : key)}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${cfg.dotColor}`} />
+                    {cfg.shortLabel[lang]}
+                  </button>
+                );
+              })}
 
-            <button
-              onClick={() => setOnlySaved(!onlySaved)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
-                onlySaved
-                  ? 'bg-amber-600 text-white border-amber-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              {t.savedTab} ({savedIds.length})
-            </button>
+              {/* Chip Promo */}
+              <button
+                onClick={() => setOnlyPromo(!onlyPromo)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
+                  onlyPromo
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                <Tag className="w-3 h-3" />
+                Promo ({restaurants.filter((r) => r.promo).length})
+              </button>
+
+              {/* Chip Musala */}
+              <button
+                onClick={() => setOnlyPrayerRoom(!onlyPrayerRoom)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
+                  onlyPrayerRoom
+                    ? 'bg-teal-700 text-white border-teal-700'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {t.hasPrayerRoom}
+              </button>
+
+              {/* Chip Tersimpan Offline */}
+              <button
+                onClick={() => setOnlySaved(!onlySaved)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
+                  onlySaved
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Bookmark className="w-3 h-3" />
+                {savedIds.length}
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* KONTEN UTAMA: SIDEBAR DAFTAR + PETA INTERAKTIF */}
-      <main className="flex-1 flex flex-col-reverse md:flex-row overflow-hidden">
-        {/* PANEL KIRI: DAFTAR RESTORAN */}
-        <section className="w-full md:w-[420px] lg:w-[460px] h-1/2 md:h-full bg-white border-t md:border-t-0 md:border-r border-slate-200 flex flex-col overflow-hidden">
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+      {/* KONTEN UTAMA: RESPONSIF PENUH DI HP & SPLIT DI DESKTOP */}
+      <main className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+        {/* SIDEBAR DAFTAR RESTORAN (Tampil penuh saat mobileView === 'list', selalu tampil di md:) */}
+        <section
+          className={`${
+            mobileView === 'list' ? 'flex' : 'hidden'
+          } md:flex w-full md:w-[410px] lg:w-[440px] h-full bg-white md:border-r border-slate-200 flex-col overflow-hidden z-10`}
+        >
+          <div className="px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-600">
               {t.showingCount(filteredRestaurants.length)}
             </span>
-            {(statusFilter !== 'all' ||
-              onlyPromo ||
-              onlyPrayerRoom ||
-              onlySaved ||
-              selectedCountry !== 'all' ||
-              selectedCity !== 'all' ||
-              searchQuery) && (
+            {hasActiveFilters && (
               <button
-                onClick={() => {
-                  setStatusFilter('all');
-                  setOnlyPromo(false);
-                  setOnlyPrayerRoom(false);
-                  setOnlySaved(false);
-                  setSelectedCountry('all');
-                  setSelectedCity('all');
-                  setSearchQuery('');
-                }}
-                className="text-xs text-emerald-700 hover:underline font-medium cursor-pointer"
+                onClick={resetAllFilters}
+                className="text-xs text-emerald-700 hover:underline font-semibold cursor-pointer"
               >
                 {t.resetFilter}
               </button>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div className="flex-1 overflow-y-auto p-3 pb-20 md:pb-4 space-y-2.5">
             {filteredRestaurants.length === 0 ? (
-              <div className="text-center py-12 px-4">
-                <p className="text-sm font-medium text-slate-700">
+              <div className="text-center py-14 px-4">
+                <p className="text-sm font-semibold text-slate-700">
                   {t.emptyTitle}
                 </p>
                 <p className="text-xs text-slate-500 mt-1">{t.emptyDesc}</p>
@@ -815,10 +830,10 @@ export default function App() {
                   <div
                     key={resto.id}
                     onClick={() => handleRestoSelect(resto)}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer ${
+                    className={`p-3.5 rounded-2xl border transition cursor-pointer ${
                       isSelected
                         ? 'border-emerald-500 bg-emerald-50/40 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
+                        : 'border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -838,7 +853,7 @@ export default function App() {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+                        <div className="flex items-center gap-1 text-xs font-bold text-slate-700">
                           <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                           <span>{resto.rating}</span>
                         </div>
@@ -872,7 +887,7 @@ export default function App() {
                     </p>
 
                     {resto.promo && (
-                      <div className="mt-2.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
+                      <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-50/90 border border-rose-200/80 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-rose-700 text-xs font-medium truncate">
                           <Tag className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">
@@ -885,7 +900,7 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2 text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" />
@@ -903,7 +918,7 @@ export default function App() {
                           e.stopPropagation();
                           setDetailModalResto(resto);
                         }}
-                        className="font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                        className="font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                       >
                         {t.detailsBtn}
                       </button>
@@ -915,18 +930,26 @@ export default function App() {
           </div>
         </section>
 
-        {/* PANEL KANAN: PETA LEAFLET */}
-        <section className="flex-1 h-1/2 md:h-full relative z-10">
+        {/* PANEL PETA INTERAKTIF (Tampil penuh saat mobileView === 'map', selalu tampil di md:) */}
+        <section
+          className={`${
+            mobileView === 'map' ? 'flex' : 'hidden'
+          } md:flex flex-1 h-full relative z-10`}
+        >
           <MapContainer
             center={mapView.center}
             zoom={mapView.zoom}
             className="w-full h-full"
           >
             <TileLayer
-              attribution='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <MapController center={mapView.center} zoom={mapView.zoom} />
+            <MapController
+              center={mapView.center}
+              zoom={mapView.zoom}
+              mobileView={mobileView}
+            />
 
             <MainMapRightClickHandler
               onRightClickMap={(coords) =>
@@ -970,7 +993,7 @@ export default function App() {
                   }}
                 >
                   <Popup>
-                    <div className="min-w-[215px]">
+                    <div className="min-w-[210px]">
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <span
                           className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${statusCfg.badgeBg}`}
@@ -1011,8 +1034,8 @@ export default function App() {
             })}
           </MapContainer>
 
-          {/* Legenda Warna Pin Mengambang */}
-          <div className="hidden sm:flex items-center gap-3 bg-white/95 backdrop-blur-xs px-3.5 py-2 rounded-xl shadow-md border border-slate-200 absolute bottom-5 left-5 z-[1000] text-xs">
+          {/* Legenda Warna Pin Mengambang (Desktop) */}
+          <div className="hidden md:flex items-center gap-3 bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl shadow-md border border-slate-200/80 absolute bottom-5 left-5 z-[1000] text-xs">
             {Object.entries(HALAL_STATUS_CONFIG).map(([key, cfg]) => (
               <div key={key} className="flex items-center gap-1.5">
                 <span className={`w-2.5 h-2.5 rounded-full ${cfg.dotColor}`} />
@@ -1022,18 +1045,101 @@ export default function App() {
               </div>
             ))}
           </div>
+
+          {/* KARTU PRATINJAU MENGAMBANG DI HP (Gaya Google Maps) */}
+          {mobilePreviewResto && (
+            <div className="md:hidden absolute bottom-16 left-3 right-3 z-[1000]">
+              <div
+                onClick={() => setDetailModalResto(mobilePreviewResto)}
+                className="bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-xl border border-slate-200/90 active:scale-[0.99] transition cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          HALAL_STATUS_CONFIG[mobilePreviewResto.halalStatus]
+                            .badgeBg
+                        }`}
+                      >
+                        {renderStatusIcon(mobilePreviewResto.halalStatus)}
+                        {
+                          HALAL_STATUS_CONFIG[mobilePreviewResto.halalStatus]
+                            .shortLabel[lang]
+                        }
+                      </span>
+                      {mobilePreviewResto.distanceKm !== null && (
+                        <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                          {formatDistance(mobilePreviewResto.distanceKm)}
+                        </span>
+                      )}
+                      {mobilePreviewResto.promo && (
+                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded">
+                          Promo
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-bold text-sm text-slate-900 truncate">
+                      {mobilePreviewResto.name}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {mobilePreviewResto.cuisine[lang]} •{' '}
+                      {mobilePreviewResto.area}, {mobilePreviewResto.city}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <div className="flex items-center gap-0.5 text-xs font-bold text-slate-800">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      <span>{mobilePreviewResto.rating}</span>
+                    </div>
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700">
+                      Detail
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
+
+        {/* TOMBOL MENGAMBANG GANTI MODE MAP / LIST DI HP */}
+        <div className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[1001]">
+          <button
+            onClick={() =>
+              setMobileView(mobileView === 'map' ? 'list' : 'map')
+            }
+            className="px-4 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-bold shadow-lg border border-slate-700/60 flex items-center gap-2 active:scale-95 transition cursor-pointer"
+          >
+            {mobileView === 'map' ? (
+              <>
+                <List className="w-3.5 h-3.5 text-emerald-400" />
+                <span>
+                  {lang === 'id'
+                    ? `Lihat Daftar (${filteredRestaurants.length})`
+                    : `Show List (${filteredRestaurants.length})`}
+                </span>
+              </>
+            ) : (
+              <>
+                <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{lang === 'id' ? 'Lihat Peta' : 'Show Map'}</span>
+              </>
+            )}
+          </button>
+        </div>
       </main>
 
       {/* MODAL DETAIL RESTORAN, BUKTI HALAL, PROMO & ULASAN */}
       {detailModalResto && (
         <div
           onClick={() => setDetailModalResto(null)}
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[1100] flex items-end sm:items-center justify-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88dvh] overflow-y-auto"
           >
             {/* Header Modal */}
             <div className="flex items-start justify-between gap-3">
@@ -1165,7 +1271,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Bagian Ulasan Komunitas (Wajib Login saat klik + Add Review) */}
+            {/* Bagian Ulasan Komunitas */}
             <CommunityReviews
               key={`${detailModalResto.id}-${currentUser?.id || 'guest'}`}
               restaurantId={detailModalResto.id}
