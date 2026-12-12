@@ -19,6 +19,7 @@ import {
   MapPin,
   Sparkles,
   Search,
+  AlertTriangle,
 } from 'lucide-react';
 import { HALAL_STATUS_CONFIG, UI_TEXT } from '../data/restaurants';
 import {
@@ -26,6 +27,7 @@ import {
   isSupabaseConfigured,
   uploadProofImage,
 } from '../lib/supabase';
+import { findPossibleDuplicates } from '../utils/duplicateCheck';
 
 // Pin hijau khusus untuk penanda lokasi di form
 const pickerPinIcon = L.divIcon({
@@ -140,6 +142,7 @@ export default function SubmitSpotModal({
   onNotify,
   initialCoords,
   currentUser,
+  restaurants = [],
 }) {
   const t = UI_TEXT[lang];
 
@@ -301,6 +304,14 @@ export default function SubmitSpotModal({
       abortControllerRef.current?.abort();
     };
   }, [isOpen, initialCoords, fetchAddressFromCoords]);
+
+  const possibleDuplicates = useMemo(() => {
+    if (!form.name || form.name.trim().length < 3) return [];
+    return findPossibleDuplicates(
+      { name: form.name, city: form.city, lat: form.lat, lng: form.lng },
+      restaurants
+    );
+  }, [form.name, form.city, form.lat, form.lng, restaurants]);
 
   if (!isOpen) return null;
 
@@ -978,6 +989,35 @@ export default function SubmitSpotModal({
               </div>
             </div>
           </div>
+
+          {/* Peringatan Potensi Duplikat */}
+          {possibleDuplicates.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+              <div className="flex items-start gap-2 text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-xs">
+                  <p className="font-bold">
+                    {lang === 'id'
+                      ? 'Lokasi serupa sudah terdaftar di peta:'
+                      : 'A similar spot is already listed:'}
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {possibleDuplicates.slice(0, 2).map(({ spot, distance }) => (
+                      <li key={spot.id} className="text-amber-800">
+                        • <strong>{spot.name}</strong> ({spot.area}, {spot.city}
+                        {Number.isFinite(distance) ? ` — ±${distance}m` : ''})
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-amber-700 mt-1.5">
+                    {lang === 'id'
+                      ? 'Jika ini tempat yang sama, kamu bisa langsung menulis ulasan atau mengunggah foto bukti halal di halaman detailnya. Tetap lanjutkan hanya jika ini cabang/restoran yang berbeda.'
+                      : 'If this is the same place, please leave a review or halal proof photo on its detail page instead. Continue only if it is a different venue.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Tombol Submit */}
           <div className="pt-2 flex justify-end gap-2.5">

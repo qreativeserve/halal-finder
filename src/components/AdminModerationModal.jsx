@@ -15,6 +15,7 @@ import {
 import { HALAL_STATUS_CONFIG, UI_TEXT } from '../data/restaurants';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import ConfirmDialog from './ConfirmDialog';
+import { findPossibleDuplicates } from '../utils/duplicateCheck';
 
 const ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '202699';
 
@@ -415,12 +416,27 @@ export default function AdminModerationModal({
                     HALAL_STATUS_CONFIG[row.halal_status] ||
                     HALAL_STATUS_CONFIG.certified;
                   const isBusy = actionLoadingId === row.id;
+                  const duplicates = !row.is_approved
+                    ? findPossibleDuplicates(row, rows)
+                    : [];
 
                   return (
                     <div
                       key={row.id}
                       className="p-4 rounded-xl border border-slate-200 bg-white space-y-3"
                     >
+                      {duplicates.length > 0 && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-semibold">
+                          ⚠️ Potensi duplikat dengan: {duplicates[0].spot.name} (
+                          {duplicates[0].spot.is_approved
+                            ? 'Sudah Tayang'
+                            : 'Sama-sama Pending'}
+                          {Number.isFinite(duplicates[0].distance)
+                            ? `, jarak ${duplicates[0].distance}m`
+                            : ''}
+                          )
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">

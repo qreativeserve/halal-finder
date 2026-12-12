@@ -36,6 +36,8 @@ import {
   List,
   ChevronRight,
   Globe,
+  Languages,
+  ExternalLink,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
@@ -50,6 +52,7 @@ import AuthModal from './components/AuthModal';
 import MyActivityModal from './components/MyActivityModal';
 import FilterSelect from './components/FilterSelect';
 import ContributorTipCard from './components/ContributorTipCard';
+import DietaryCardModal from './components/DietaryCardModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
@@ -183,6 +186,8 @@ export default function App() {
   const [detailModalResto, setDetailModalResto] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
   const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [isDietaryOpen, setIsDietaryOpen] = useState(false);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -329,17 +334,30 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const spotId = params.get('spot');
-    if (spotId) {
-      const target = restaurants.find((r) => String(r.id) === spotId);
-      if (target) {
-        hasHandledDeepLink.current = true;
-        const id = setTimeout(() => {
-          setActiveResto(target);
-          setMapView({ center: [target.lat, target.lng], zoom: 16 });
-          setDetailModalResto(target);
-        }, 0);
-        return () => clearTimeout(id);
-      }
+    if (!spotId) {
+      hasHandledDeepLink.current = true;
+      return;
+    }
+
+    const target = restaurants.find((r) => String(r.id) === spotId);
+    if (target) {
+      hasHandledDeepLink.current = true;
+      const id = setTimeout(() => {
+        setSelectedCountry('all');
+        setSelectedCity('all');
+        setMobileView('map');
+        setActiveResto(target);
+        setMapView({ center: [target.lat, target.lng], zoom: 16 });
+        setDetailModalResto(target);
+
+        params.delete('spot');
+        const cleanSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${
+          cleanSearch ? `?${cleanSearch}` : ''
+        }${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }, 0);
+      return () => clearTimeout(id);
     }
   }, [restaurants]);
 
@@ -516,15 +534,34 @@ export default function App() {
   };
 
   const handleShareResto = async (resto) => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?spot=${encodeURIComponent(
+    const isId = lang === 'id';
+    const shareUrl = `${window.location.origin}/?spot=${encodeURIComponent(
       resto.id
     )}`;
+
+    const statusText =
+      HALAL_STATUS_CONFIG[resto.halalStatus]?.label[lang] || 'Halal';
+    const extras = [];
+    if (resto.hasPrayerRoom) {
+      extras.push(isId ? 'ada musala' : 'prayer room available');
+    }
+    if (resto.promo?.title?.[lang]) {
+      extras.push(`promo: ${resto.promo.title[lang]}`);
+    }
+
+    const shareText = isId
+      ? `Rekomendasi kuliner halal di ${resto.area}, ${resto.city}: ${resto.name} (${statusText}${
+          extras.length ? ` • ${extras.join(' • ')}` : ''
+        }). Cek lokasi & bukti halalnya di Halal Finder:`
+      : `Halal spot in ${resto.area}, ${resto.city}: ${resto.name} (${statusText}${
+          extras.length ? ` • ${extras.join(' • ')}` : ''
+        }). Check location & halal proof on Halal Finder:`;
 
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${resto.name} - Halal Finder`,
-          text: `${resto.name} (${HALAL_STATUS_CONFIG[resto.halalStatus].label[lang]}) - ${resto.address}`,
+          title: `${resto.name} — Halal Finder`,
+          text: shareText,
           url: shareUrl,
         });
         return;
@@ -533,9 +570,28 @@ export default function App() {
       }
     }
 
-    await navigator.clipboard.writeText(shareUrl);
-    setSharedLinkCopied(true);
-    setTimeout(() => setSharedLinkCopied(false), 2500);
+    try {
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      setSharedLinkCopied(true);
+      setTimeout(() => setSharedLinkCopied(false), 2500);
+    } catch {
+      window.prompt(
+        isId ? 'Salin tautan restoran ini:' : 'Copy this restaurant link:',
+        shareUrl
+      );
+    }
+  };
+
+  const handleCopyAddress = async (resto) => {
+    const textToCopy = resto?.localAddress || resto?.address || '';
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedAddr(true);
+      setTimeout(() => setCopiedAddr(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   const handleReviewAdded = (restoId, newRating) => {
@@ -592,6 +648,7 @@ export default function App() {
     isAdminModalOpen ||
     isAuthModalOpen ||
     isMyActivityOpen ||
+    isDietaryOpen ||
     Boolean(claimTargetResto) ||
     Boolean(detailModalResto);
 
@@ -1235,12 +1292,38 @@ export default function App() {
                   {detailModalResto.cuisine[lang]} • {detailModalResto.city}
                 </p>
               </div>
-              <button
-                onClick={() => setDetailModalResto(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleShareResto(detailModalResto)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                    sharedLinkCopied
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                  }`}
+                  title={lang === 'id' ? 'Bagikan lokasi restoran' : 'Share restaurant link'}
+                >
+                  {sharedLinkCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{t.linkCopied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{t.shareBtn}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDetailModalResto(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Kotak Verifikasi Kehalalan */}
@@ -1272,6 +1355,25 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {/* Tombol Kartu Bahasa Lokal untuk Pelayan */}
+            <button
+              type="button"
+              onClick={() => setIsDietaryOpen(true)}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 border border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Languages className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  {lang === 'id'
+                    ? 'Kartu Bahasa Lokal — Tunjukkan ke Pelayan'
+                    : 'Show Staff Dietary Card (Local Language)'}
+                </span>
+              </span>
+              <span className="text-[11px] font-extrabold text-amber-700 shrink-0">
+                {lang === 'id' ? 'Buka →' : 'Open →'}
+              </span>
+            </button>
 
             {/* Kartu Apresiasi Kontributor (Ucapkan Terima Kasih) */}
             <ContributorTipCard
@@ -1344,6 +1446,68 @@ export default function App() {
                 <span>
                   {t.openingHoursLabel}: {detailModalResto.openingHours}
                 </span>
+              </div>
+
+              {/* Tombol Navigasi Google Maps, Apple Maps & Salin Alamat */}
+              <div className="pt-1 flex flex-wrap items-center gap-2">
+                <a
+                  href={
+                    detailModalResto.lat != null && detailModalResto.lng != null
+                      ? `https://www.google.com/maps/dir/?api=1&destination=${detailModalResto.lat},${detailModalResto.lng}&travelmode=transit`
+                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          `${detailModalResto.name} ${detailModalResto.address}`
+                        )}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Google Maps</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </a>
+
+                <a
+                  href={
+                    detailModalResto.lat != null && detailModalResto.lng != null
+                      ? `https://maps.apple.com/?daddr=${detailModalResto.lat},${detailModalResto.lng}&dirflg=r`
+                      : `https://maps.apple.com/?q=${encodeURIComponent(
+                          `${detailModalResto.name} ${detailModalResto.address}`
+                        )}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-w-[125px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Apple Maps</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </a>
+
+                {(detailModalResto.localAddress || detailModalResto.address) && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAddress(detailModalResto)}
+                    className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    title={
+                      lang === 'id'
+                        ? 'Salin alamat lokal untuk taksi/peta'
+                        : 'Copy local address'
+                    }
+                  >
+                    {copiedAddr ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>{t.copied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{lang === 'id' ? 'Salin Alamat' : 'Copy'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1446,6 +1610,7 @@ export default function App() {
           initialCoords={pickedCoords}
           lang={lang}
           currentUser={currentUser}
+          restaurants={restaurants}
           onNotify={showToast}
           onSuccess={(newSpot) => {
             if (newSpot) {
@@ -1504,6 +1669,15 @@ export default function App() {
         lang={lang}
         restaurants={restaurants}
         onSelectSpot={handleRestoSelect}
+      />
+
+      {/* MODAL KARTU BAHASA LOKAL UNTUK PELAYAN */}
+      <DietaryCardModal
+        isOpen={isDietaryOpen}
+        onClose={() => setIsDietaryOpen(false)}
+        country={detailModalResto?.country}
+        restaurantName={detailModalResto?.name}
+        lang={lang}
       />
     </div>
   );
