@@ -30,16 +30,17 @@ import {
   Image as ImageIcon,
   Share2,
   Shield,
+  Flag,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
   HALAL_STATUS_CONFIG,
-  CITIES,
   UI_TEXT,
 } from './data/restaurants';
 import SubmitSpotModal from './components/SubmitSpotModal';
 import CommunityReviews from './components/CommunityReviews';
 import AdminModerationModal from './components/AdminModerationModal';
+import ClaimReportModal from './components/ClaimReportModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 // Menghitung jarak garis lurus antar 2 koordinat GPS (Formula Haversine dalam km)
@@ -140,7 +141,8 @@ export default function App() {
   });
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCityId, setSelectedCityId] = useState('all');
+  const [selectedCountry, setSelectedCountry] = useState('all');
+  const [selectedCity, setSelectedCity] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [onlyPrayerRoom, setOnlyPrayerRoom] = useState(false);
@@ -152,6 +154,7 @@ export default function App() {
 
   const [activeResto, setActiveResto] = useState(null);
   const [detailModalResto, setDetailModalResto] = useState(null);
+  const [claimTargetResto, setClaimTargetResto] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
@@ -179,6 +182,7 @@ export default function App() {
       const formatted = data.map((row) => ({
         id: row.id,
         name: row.name,
+        country: row.country || 'Japan',
         city: row.city,
         area: row.area,
         cuisine: { en: row.cuisine_en, id: row.cuisine_id },
@@ -275,7 +279,8 @@ export default function App() {
           lng: pos.coords.longitude,
         };
         setUserLocation(coords);
-        setSelectedCityId('all');
+        setSelectedCountry('all');
+        setSelectedCity('all');
         setMapView({ center: [coords.lat, coords.lng], zoom: 14 });
         setLocatingUser(false);
       },
@@ -285,6 +290,62 @@ export default function App() {
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
+  };
+
+  // Daftar negara unik otomatis dari seluruh data restoran
+  const availableCountries = useMemo(() => {
+    const set = new Set(
+      restaurants.map((r) => r.country || 'Japan').filter(Boolean)
+    );
+    return Array.from(set).sort();
+  }, [restaurants]);
+
+  // Daftar kota unik sesuai negara yang sedang dipilih
+  const availableCities = useMemo(() => {
+    const source =
+      selectedCountry === 'all'
+        ? restaurants
+        : restaurants.filter((r) => (r.country || 'Japan') === selectedCountry);
+
+    const set = new Set(source.map((r) => r.city).filter(Boolean));
+    return Array.from(set).sort();
+  }, [restaurants, selectedCountry]);
+
+  // Arahkan kamera peta otomatis ke titik rata-rata restoran di negara/kota pilihan
+  const flyToLocationGroup = (countryVal, cityVal) => {
+    if (countryVal === 'all' && cityVal === 'all') {
+      setMapView({ center: [28.0, 95.0], zoom: 3 });
+      return;
+    }
+
+    const matching = restaurants.filter((r) => {
+      const matchCountry =
+        countryVal === 'all' || (r.country || 'Japan') === countryVal;
+      const matchCity = cityVal === 'all' || r.city === cityVal;
+      return matchCountry && matchCity;
+    });
+
+    if (matching.length > 0) {
+      const avgLat =
+        matching.reduce((sum, item) => sum + item.lat, 0) / matching.length;
+      const avgLng =
+        matching.reduce((sum, item) => sum + item.lng, 0) / matching.length;
+      const targetZoom = cityVal !== 'all' ? 12 : 6;
+      setMapView({ center: [avgLat, avgLng], zoom: targetZoom });
+    }
+  };
+
+  const handleCountryChange = (newCountry) => {
+    setSelectedCountry(newCountry);
+    setSelectedCity('all');
+    setActiveResto(null);
+    flyToLocationGroup(newCountry, 'all');
+  };
+
+  const handleCityChange = (newCity) => {
+    setSelectedCity(newCity);
+    setActiveResto(null);
+    flyToLocationGroup(selectedCountry, newCity);
   };
 
   // Filter & hitung jarak restoran secara real-time
@@ -300,8 +361,12 @@ export default function App() {
           resto.area.toLowerCase().includes(q) ||
           resto.city.toLowerCase().includes(q);
 
+        const matchesCountry =
+          selectedCountry === 'all' ||
+          (resto.country || 'Japan') === selectedCountry;
+
         const matchesCity =
-          selectedCityId === 'all' || resto.city === selectedCityId;
+          selectedCity === 'all' || resto.city === selectedCity;
 
         const matchesStatus =
           statusFilter === 'all' || resto.halalStatus === statusFilter;
@@ -312,6 +377,7 @@ export default function App() {
 
         return (
           matchesSearch &&
+          matchesCountry &&
           matchesCity &&
           matchesStatus &&
           matchesPromo &&
@@ -340,7 +406,8 @@ export default function App() {
   }, [
     restaurants,
     searchQuery,
-    selectedCityId,
+    selectedCountry,
+    selectedCity,
     statusFilter,
     onlyPromo,
     onlyPrayerRoom,
@@ -348,12 +415,6 @@ export default function App() {
     savedIds,
     userLocation,
   ]);
-
-  const handleCitySelect = (cityObj) => {
-    setSelectedCityId(cityObj.id);
-    setActiveResto(null);
-    setMapView({ center: [cityObj.lat, cityObj.lng], zoom: cityObj.zoom });
-  };
 
   const handleRestoSelect = (resto) => {
     setActiveResto(resto);
@@ -459,20 +520,33 @@ export default function App() {
                 {locatingUser ? t.locatingBtn : t.nearMeBtn}
               </button>
 
-              <div className="flex items-center gap-1">
-                {CITIES.map((city) => (
-                  <button
-                    key={city.id}
-                    onClick={() => handleCitySelect(city)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                      selectedCityId === city.id
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {city.label[lang]}
-                  </button>
-                ))}
+              {/* Dropdown Negara & Kota Dinamis */}
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedCountry}
+                  onChange={(e) => handleCountryChange(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
+                >
+                  <option value="all">{t.allCountries}</option>
+                  {availableCountries.map((country) => (
+                    <option key={country} value={country}>
+                      {country}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={selectedCity}
+                  onChange={(e) => handleCityChange(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer"
+                >
+                  <option value="all">{t.allCities}</option>
+                  {availableCities.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="h-5 w-px bg-slate-200 mx-0.5" />
@@ -609,7 +683,8 @@ export default function App() {
               onlyPromo ||
               onlyPrayerRoom ||
               onlySaved ||
-              selectedCityId !== 'all' ||
+              selectedCountry !== 'all' ||
+              selectedCity !== 'all' ||
               searchQuery) && (
               <button
                 onClick={() => {
@@ -617,7 +692,7 @@ export default function App() {
                   setOnlyPromo(false);
                   setOnlyPrayerRoom(false);
                   setOnlySaved(false);
-                  handleCitySelect(CITIES[0]);
+                  handleCountryChange('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-emerald-700 hover:underline font-medium cursor-pointer"
@@ -1042,6 +1117,15 @@ export default function App() {
                   : t.saveOfflineBtn}
               </button>
 
+              <button
+                onClick={() => setClaimTargetResto(detailModalResto)}
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1 transition cursor-pointer"
+                title={t.claimModalTitle}
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t.claimReportBtn}</span>
+              </button>
+
               <a
                 href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
                   detailModalResto.name + ' ' + detailModalResto.address
@@ -1092,6 +1176,14 @@ export default function App() {
         onClose={() => setIsAdminModalOpen(false)}
         lang={lang}
         onDataChanged={loadFromSupabase}
+      />
+
+      {/* MODAL KLAIM USAHA & LAPORAN PERUBAHAN */}
+      <ClaimReportModal
+        isOpen={Boolean(claimTargetResto)}
+        onClose={() => setClaimTargetResto(null)}
+        restaurant={claimTargetResto}
+        lang={lang}
       />
     </div>
   );

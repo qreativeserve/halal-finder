@@ -29,8 +29,9 @@ export default function AdminModerationModal({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'published'
+  const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'published' | 'reports'
   const [rows, setRows] = useState([]);
+  const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
@@ -60,13 +61,26 @@ export default function AdminModerationModal({
     setLoading(false);
   }, []);
 
+  const fetchReports = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    const { data, error } = await supabase
+      .from('spot_reports')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      setReports(data);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isOpen || !isUnlocked) return;
     const id = setTimeout(() => {
       fetchAllSpots();
+      fetchReports();
     }, 0);
     return () => clearTimeout(id);
-  }, [isOpen, isUnlocked, fetchAllSpots]);
+  }, [isOpen, isUnlocked, fetchAllSpots, fetchReports]);
 
   if (!isOpen) return null;
 
@@ -111,6 +125,32 @@ export default function AdminModerationModal({
     if (!error) {
       setRows((prev) => prev.filter((item) => item.id !== id));
       onDataChanged();
+    }
+    setActionLoadingId(null);
+  };
+
+  const handleResolveReport = async (id) => {
+    if (!isSupabaseConfigured) return;
+    setActionLoadingId(id);
+    const { error } = await supabase
+      .from('spot_reports')
+      .update({ status: 'resolved' })
+      .eq('id', id);
+
+    if (!error) {
+      setReports((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: 'resolved' } : item))
+      );
+    }
+    setActionLoadingId(null);
+  };
+
+  const handleDeleteReport = async (id) => {
+    if (!isSupabaseConfigured) return;
+    setActionLoadingId(id);
+    const { error } = await supabase.from('spot_reports').delete().eq('id', id);
+    if (!error) {
+      setReports((prev) => prev.filter((item) => item.id !== id));
     }
     setActionLoadingId(null);
   };
@@ -264,6 +304,20 @@ export default function AdminModerationModal({
                   {publishedRows.length}
                 </span>
               </button>
+
+              <button
+                onClick={() => setActiveTab('reports')}
+                className={`pb-3 text-xs font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'reports'
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <span>{t.tabReports}</span>
+                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px]">
+                  {reports.filter((r) => r.status === 'open').length}
+                </span>
+              </button>
             </div>
 
             {/* Daftar Data dari Supabase */}
@@ -276,6 +330,73 @@ export default function AdminModerationModal({
                 <div className="py-10 flex justify-center text-slate-400">
                   <Loader2 className="w-6 h-6 animate-spin" />
                 </div>
+              ) : activeTab === 'reports' ? (
+                reports.length === 0 ? (
+                  <p className="text-center text-slate-500 py-10 bg-slate-50 rounded-xl border border-slate-200">
+                    {t.noReportsYet}
+                  </p>
+                ) : (
+                  reports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-4 rounded-xl border border-slate-200 bg-white space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              rep.report_type === 'claim'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}
+                          >
+                            {rep.report_type === 'claim'
+                              ? 'Merchant Claim'
+                              : 'Update Report'}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900">
+                            {rep.restaurant_name}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {rep.status === 'open' ? (
+                            <button
+                              disabled={actionLoadingId === rep.id}
+                              onClick={() => handleResolveReport(rep.id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                            >
+                              {t.markResolvedBtn}
+                            </button>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">
+                              {t.resolvedBadge}
+                            </span>
+                          )}
+                          <button
+                            disabled={actionLoadingId === rep.id}
+                            onClick={() => handleDeleteReport(rep.id)}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                        {rep.message}
+                      </p>
+
+                      <p className="text-[11px] text-slate-500">
+                        From:{' '}
+                        <strong className="text-slate-700">
+                          {rep.contact_name}
+                        </strong>{' '}
+                        ({rep.contact_info})
+                      </p>
+                    </div>
+                  ))
+                )
               ) : displayedRows.length === 0 ? (
                 <p className="text-center text-slate-500 py-10 bg-slate-50 rounded-xl border border-slate-200">
                   {t.noPendingSpots}

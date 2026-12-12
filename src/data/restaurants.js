@@ -101,6 +101,25 @@ export const UI_TEXT = {
     deleteBtn: 'Delete',
     confirmDeleteSpot: 'Are you sure you want to permanently delete this spot?',
     noPendingSpots: 'No submissions waiting for approval.',
+    allCountries: 'All Countries',
+    claimReportBtn: 'Claim / Report',
+    claimModalTitle: 'Claim Business or Report Update',
+    claimModalSubtitle: 'Are you the restaurant owner, or did you spot outdated info?',
+    typeClaim: 'I Own This Restaurant',
+    typeReport: 'Report Info / Closure',
+    contactNameLabel: 'Your Name *',
+    contactInfoLabel: 'Email or WhatsApp (for verification) *',
+    claimMessageLabel: 'Verification Details & Promo Request *',
+    reportMessageLabel: 'What needs to be updated? *',
+    claimMessagePlaceholder: 'e.g. I am the manager of this restaurant and would like to add a 15% promo for Muslim travelers...',
+    reportMessagePlaceholder: 'e.g. This branch moved to a new floor, or halal certificate has been renewed...',
+    sendReportBtn: 'Submit Request',
+    sendingReportBtn: 'Sending...',
+    reportSuccess: 'Thank you! Your request has been sent to the admin team.',
+    tabReports: 'Claims & Reports',
+    markResolvedBtn: 'Mark Resolved',
+    resolvedBadge: 'Resolved',
+    noReportsYet: 'No business claims or update reports yet.',
   },
   id: {
     subtitle: 'Peta Kuliner Halal Global & Promo Restoran',
@@ -204,6 +223,25 @@ export const UI_TEXT = {
     deleteBtn: 'Hapus',
     confirmDeleteSpot: 'Yakin ingin menghapus tempat ini secara permanen?',
     noPendingSpots: 'Tidak ada usulan baru yang menunggu persetujuan.',
+    allCountries: 'Semua Negara',
+    claimReportBtn: 'Klaim / Lapor',
+    claimModalTitle: 'Klaim Usaha atau Laporkan Perubahan',
+    claimModalSubtitle: 'Apakah Anda pemilik restoran ini, atau menemukan info yang perlu diperbarui?',
+    typeClaim: 'Saya Pemilik Restoran Ini',
+    typeReport: 'Laporkan Perubahan / Tutup',
+    contactNameLabel: 'Nama Anda *',
+    contactInfoLabel: 'Email atau WhatsApp (untuk verifikasi) *',
+    claimMessageLabel: 'Detail Verifikasi & Permintaan Promo *',
+    reportMessageLabel: 'Apa yang perlu diperbarui? *',
+    claimMessagePlaceholder: 'misal: Saya pengelola restoran ini dan ingin memasang promo diskon 15% untuk wisatawan Muslim...',
+    reportMessagePlaceholder: 'misal: Restoran pindah alamat, jam buka berubah, atau sertifikat halal sudah diperbarui...',
+    sendReportBtn: 'Kirim Permintaan',
+    sendingReportBtn: 'Mengirim...',
+    reportSuccess: 'Terima kasih! Permintaan Anda sudah diteruskan ke tim admin.',
+    tabReports: 'Klaim & Laporan',
+    markResolvedBtn: 'Tandai Selesai',
+    resolvedBadge: 'Selesai',
+    noReportsYet: 'Belum ada klaim usaha atau laporan perubahan.',
   },
 };
 
@@ -242,6 +280,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-1',
     name: 'Ayam-YA Halal Ramen Okachimachi',
+    country: 'Japan',
     city: 'Tokyo',
     area: 'Taito / Ueno',
     cuisine: {
@@ -277,6 +316,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-2',
     name: 'Naritaya Halal Ramen Asakusa',
+    country: 'Japan',
     city: 'Tokyo',
     area: 'Asakusa',
     cuisine: {
@@ -312,6 +352,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-3',
     name: 'Gyumon Halal Yakiniku Shibuya',
+    country: 'Japan',
     city: 'Tokyo',
     area: 'Shibuya',
     cuisine: {
@@ -340,6 +381,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-4',
     name: 'Malay Asian Cuisine Shibuya',
+    country: 'Japan',
     city: 'Tokyo',
     area: 'Shibuya',
     cuisine: {
@@ -375,6 +417,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-5',
     name: 'Halal Ramen Honolu Ebisu',
+    country: 'Japan',
     city: 'Tokyo',
     area: 'Ebisu / Shibuya',
     cuisine: {
@@ -403,6 +446,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-6',
     name: 'Matsuri Halal Japanese Food',
+    country: 'Japan',
     city: 'Osaka',
     area: 'Noda / Fukushima',
     cuisine: {
@@ -438,6 +482,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-7',
     name: 'Ali’s Kitchen Osaka',
+    country: 'Japan',
     city: 'Osaka',
     area: 'Shinsaibashi / Namba',
     cuisine: {
@@ -473,6 +518,7 @@ export const RESTAURANTS_DATA = [
   {
     id: 'resto-8',
     name: 'Ramen Factory Kyoto (Halal Menu)',
+    country: 'Japan',
     city: 'Kyoto',
     area: 'Kyoto Station',
     cuisine: {
