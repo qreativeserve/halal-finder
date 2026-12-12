@@ -46,6 +46,7 @@ import CommunityReviews from './components/CommunityReviews';
 import AdminModerationModal from './components/AdminModerationModal';
 import ClaimReportModal from './components/ClaimReportModal';
 import AuthModal from './components/AuthModal';
+import MyActivityModal from './components/MyActivityModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
@@ -136,6 +137,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isMyActivityOpen, setIsMyActivityOpen] = useState(false);
   const [authReasonText, setAuthReasonText] = useState('');
   const pendingActionRef = useRef(null);
 
@@ -629,7 +631,11 @@ export default function App() {
               {/* Tombol Sign In / Profil Akun */}
               {currentUser ? (
                 <div className="flex items-center gap-1">
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                  <button
+                    onClick={() => setIsMyActivityOpen(true)}
+                    title={lang === 'id' ? 'Lihat Kontribusiku' : 'View My Activity'}
+                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition cursor-pointer"
+                  >
                     {currentUser.user_metadata?.avatar_url ? (
                       <img
                         src={currentUser.user_metadata.avatar_url}
@@ -644,7 +650,7 @@ export default function App() {
                     <span className="hidden sm:inline max-w-[85px] truncate">
                       {userDisplayName}
                     </span>
-                  </div>
+                  </button>
                   <button
                     onClick={handleSignOut}
                     title={lang === 'id' ? 'Keluar Akun' : 'Sign Out'}
@@ -1437,6 +1443,16 @@ export default function App() {
         onClose={() => setIsAuthModalOpen(false)}
         lang={lang}
         reasonText={authReasonText}
+      />
+
+      {/* MODAL KONTRIBUSIKU (MY ACTIVITY) */}
+      <MyActivityModal
+        isOpen={isMyActivityOpen}
+        onClose={() => setIsMyActivityOpen(false)}
+        currentUser={currentUser}
+        lang={lang}
+        restaurants={restaurants}
+        onSelectSpot={handleRestoSelect}
       />
     </div>
   );
