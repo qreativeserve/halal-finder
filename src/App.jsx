@@ -35,6 +35,7 @@ import {
   Map as MapIcon,
   List,
   ChevronRight,
+  Globe,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
@@ -47,6 +48,7 @@ import AdminModerationModal from './components/AdminModerationModal';
 import ClaimReportModal from './components/ClaimReportModal';
 import AuthModal from './components/AuthModal';
 import MyActivityModal from './components/MyActivityModal';
+import FilterSelect from './components/FilterSelect';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
@@ -583,6 +585,14 @@ export default function App() {
   // Kartu pratinjau mengambang di HP saat berada di mode Peta
   const mobilePreviewResto = activeResto || filteredRestaurants[0] || null;
 
+  const anyModalOpen =
+    isSubmitModalOpen ||
+    isAdminModalOpen ||
+    isAuthModalOpen ||
+    isMyActivityOpen ||
+    Boolean(claimTargetResto) ||
+    Boolean(detailModalResto);
+
   return (
     <div className="flex flex-col h-dvh bg-slate-50 text-slate-800 overflow-hidden">
       {/* TOAST NOTIFIKASI MODERN */}
@@ -756,34 +766,26 @@ export default function App() {
             </div>
 
             {/* Deretan Chip Filter Horizontal (Tanpa Scrollbar Kasar) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar pb-0.5">
               {/* Dropdown Negara */}
-              <select
+              <FilterSelect
                 value={selectedCountry}
-                onChange={(e) => handleCountryChange(e.target.value)}
-                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer shrink-0"
-              >
-                <option value="all">{t.allCountries || 'All Countries'}</option>
-                {availableCountries.map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
-                ))}
-              </select>
+                onChange={handleCountryChange}
+                options={availableCountries}
+                allLabel={t.allCountries || 'All Countries'}
+                allValue="all"
+                icon={Globe}
+              />
 
               {/* Dropdown Kota */}
-              <select
+              <FilterSelect
                 value={selectedCity}
-                onChange={(e) => handleCityChange(e.target.value)}
-                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 focus:border-emerald-500 outline-none cursor-pointer shrink-0"
-              >
-                <option value="all">{t.allCities || 'All Cities'}</option>
-                {availableCities.map((city) => (
-                  <option key={city} value={city}>
-                    {city}
-                  </option>
-                ))}
-              </select>
+                onChange={handleCityChange}
+                options={availableCities}
+                allLabel={t.allCities || 'All Cities'}
+                allValue="all"
+                icon={MapPin}
+              />
 
               {/* Chip Status Kehalalan */}
               {Object.entries(HALAL_STATUS_CONFIG).map(([key, cfg]) => {
@@ -1105,7 +1107,7 @@ export default function App() {
 
           {/* KARTU PRATINJAU MENGAMBANG DI HP (Gaya Google Maps) */}
           {mobilePreviewResto && (
-            <div className="md:hidden absolute bottom-16 left-3 right-3 z-[1000]">
+            <div className="md:hidden absolute bottom-4 left-3 right-3 z-[440]">
               <div
                 onClick={() => setDetailModalResto(mobilePreviewResto)}
                 className="bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-xl border border-slate-200/90 active:scale-[0.99] transition cursor-pointer"
@@ -1162,30 +1164,38 @@ export default function App() {
         </section>
 
         {/* TOMBOL MENGAMBANG GANTI MODE MAP / LIST DI HP */}
-        <div className="md:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[450]">
-          <button
-            onClick={() =>
-              setMobileView(mobileView === 'map' ? 'list' : 'map')
-            }
-            className="px-5 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-bold shadow-lg border border-slate-700/60 flex items-center gap-2 active:scale-95 transition cursor-pointer"
+        {!anyModalOpen && (
+          <div
+            className={`md:hidden fixed left-1/2 -translate-x-1/2 z-[450] transition-all ${
+              mobileView === 'map' && mobilePreviewResto
+                ? 'bottom-28'
+                : 'bottom-5'
+            }`}
           >
-            {mobileView === 'map' ? (
-              <>
-                <List className="w-3.5 h-3.5 text-emerald-400" />
-                <span>
-                  {lang === 'id'
-                    ? `Lihat Daftar (${filteredRestaurants.length})`
-                    : `Show List (${filteredRestaurants.length})`}
-                </span>
-              </>
-            ) : (
-              <>
-                <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{lang === 'id' ? 'Lihat Peta' : 'Show Map'}</span>
-              </>
-            )}
-          </button>
-        </div>
+            <button
+              onClick={() =>
+                setMobileView(mobileView === 'map' ? 'list' : 'map')
+              }
+              className="px-4 py-2 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-bold shadow-lg border border-slate-700/60 flex items-center gap-2 active:scale-95 transition cursor-pointer"
+            >
+              {mobileView === 'map' ? (
+                <>
+                  <List className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>
+                    {lang === 'id'
+                      ? `Lihat Daftar (${filteredRestaurants.length})`
+                      : `Show List (${filteredRestaurants.length})`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{lang === 'id' ? 'Lihat Peta' : 'Show Map'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </main>
 
       {/* MODAL DETAIL RESTORAN, BUKTI HALAL, PROMO & ULASAN */}

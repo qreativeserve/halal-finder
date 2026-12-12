@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { HALAL_STATUS_CONFIG, UI_TEXT } from '../data/restaurants';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import ConfirmDialog from './ConfirmDialog';
 
 const ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '202699';
 
@@ -34,6 +35,7 @@ export default function AdminModerationModal({
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   // State inline edit promo & status kehalalan
   const [editingId, setEditingId] = useState(null);
@@ -117,7 +119,6 @@ export default function AdminModerationModal({
 
   const handleDelete = async (id) => {
     if (!isSupabaseConfigured) return;
-    if (!window.confirm(t.confirmDeleteSpot)) return;
 
     setActionLoadingId(id);
     const { error } = await supabase.from('restaurants').delete().eq('id', id);
@@ -477,7 +478,9 @@ export default function AdminModerationModal({
 
                           <button
                             disabled={isBusy}
-                            onClick={() => handleDelete(row.id)}
+                            onClick={() =>
+                              setDeleteTarget({ id: row.id, name: row.name })
+                            }
                             className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
                             title={t.deleteBtn}
                           >
@@ -646,6 +649,25 @@ export default function AdminModerationModal({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title={lang === 'id' ? 'Hapus Restoran?' : 'Delete Restaurant?'}
+        message={
+          lang === 'id'
+            ? `Yakin ingin menghapus "${deleteTarget?.name}" secara permanen?`
+            : `Are you sure you want to permanently delete "${deleteTarget?.name}"?`
+        }
+        confirmText={lang === 'id' ? 'Ya, Hapus' : 'Delete'}
+        cancelText={lang === 'id' ? 'Batal' : 'Cancel'}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (deleteTarget) {
+            await handleDelete(deleteTarget.id);
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }
