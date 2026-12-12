@@ -594,7 +594,7 @@ export default function App() {
     Boolean(detailModalResto);
 
   return (
-    <div className="flex flex-col h-dvh bg-slate-50 text-slate-800 overflow-hidden">
+    <div className="fixed inset-0 h-dvh w-full overflow-hidden flex flex-col bg-slate-50 text-slate-800">
       {/* TOAST NOTIFIKASI MODERN */}
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[1300] w-[92%] max-w-md">
@@ -617,7 +617,7 @@ export default function App() {
       )}
 
       {/* HEADER RINGKAS & RESPONSIF */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3.5 sm:px-5 py-2.5 z-20 shadow-2xs shrink-0">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3.5 sm:px-5 py-2.5 z-[500] shadow-2xs shrink-0">
         <div className="w-full flex flex-col gap-2">
           {/* Baris 1: Brand Ringkas + Tombol Aksi Utama (Selalu Terlihat Utuh di HP) */}
           <div className="flex items-center justify-between gap-2">
@@ -850,12 +850,12 @@ export default function App() {
       </header>
 
       {/* KONTEN UTAMA: RESPONSIF PENUH DI HP & SPLIT DI DESKTOP */}
-      <main className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+      <main className="relative flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         {/* SIDEBAR DAFTAR RESTORAN (Tampil penuh saat mobileView === 'list', selalu tampil di md:) */}
         <section
           className={`${
             mobileView === 'list' ? 'flex' : 'hidden'
-          } md:flex w-full md:w-[410px] lg:w-[440px] h-full bg-white md:border-r border-slate-200 flex-col overflow-hidden z-10`}
+          } md:flex w-full md:w-[410px] lg:w-[440px] h-full min-h-0 bg-white md:border-r border-slate-200 flex-col overflow-hidden z-10`}
         >
           <div className="px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-600">
@@ -871,7 +871,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 pb-20 md:pb-4 space-y-2.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3 pb-20 md:pb-4 space-y-2.5">
             {filteredRestaurants.length === 0 ? (
               <div className="text-center py-14 px-4">
                 <p className="text-sm font-semibold text-slate-700">
@@ -993,7 +993,7 @@ export default function App() {
         <section
           className={`${
             mobileView === 'map' ? 'flex' : 'hidden'
-          } md:flex flex-1 h-full relative z-10`}
+          } md:flex flex-1 h-full min-h-0 relative z-10 overflow-hidden`}
         >
           <MapContainer
             center={mapView.center}
@@ -1107,7 +1107,7 @@ export default function App() {
 
           {/* KARTU PRATINJAU MENGAMBANG DI HP (Gaya Google Maps) */}
           {mobilePreviewResto && (
-            <div className="md:hidden absolute bottom-4 left-3 right-3 z-[440]">
+            <div className="md:hidden fixed inset-x-3 bottom-3 z-[440] pb-[env(safe-area-inset-bottom)]">
               <div
                 onClick={() => setDetailModalResto(mobilePreviewResto)}
                 className="bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-xl border border-slate-200/90 active:scale-[0.99] transition cursor-pointer"
@@ -1168,8 +1168,8 @@ export default function App() {
           <div
             className={`md:hidden fixed left-1/2 -translate-x-1/2 z-[450] transition-all ${
               mobileView === 'map' && mobilePreviewResto
-                ? 'bottom-28'
-                : 'bottom-5'
+                ? 'bottom-[116px]'
+                : 'bottom-4'
             }`}
           >
             <button

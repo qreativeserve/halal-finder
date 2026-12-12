@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Check, X } from 'lucide-react';
 
 export default function FilterSelect({
@@ -10,17 +11,25 @@ export default function FilterSelect({
   icon: Icon,
 }) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef(null);
+  const [desktopPos, setDesktopPos] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef(null);
 
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false);
-      }
+    if (!open) return;
+
+    const updatePosition = () => {
+      if (!buttonRef.current) return;
+      const rect = buttonRef.current.getBoundingClientRect();
+      setDesktopPos({
+        top: rect.bottom + 6,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 228)),
+      });
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    return () => window.removeEventListener('resize', updatePosition);
+  }, [open]);
 
   const isFiltered = Boolean(value && value !== allValue);
   const currentLabel = isFiltered ? value : allLabel;
@@ -30,51 +39,39 @@ export default function FilterSelect({
     setOpen(false);
   };
 
-  return (
-    <div ref={containerRef} className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className={`h-8 px-3 rounded-full text-xs font-semibold border flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-          isFiltered
-            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-        }`}
-      >
-        {Icon && <Icon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-        <span>{currentLabel}</span>
-        <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {open && (
-        <>
-          {/* Backdrop khusus layar HP */}
+  const dropdownLayer = open
+    ? createPortal(
+        <div className="fixed inset-0 z-[1200]">
+          {/* Backdrop gelap */}
           <div
             onClick={() => setOpen(false)}
-            className="sm:hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-[900]"
+            className="fixed inset-0 bg-slate-900/45 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
           />
 
-          {/* Bottom sheet di HP, Popover di Desktop */}
-          <div className="fixed sm:absolute inset-x-0 bottom-0 sm:inset-auto sm:left-0 sm:top-full sm:mt-1.5 z-[950] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 sm:min-w-[210px] max-h-[65dvh] sm:max-h-72 flex flex-col overflow-hidden">
+          {/* Bottom sheet di HP, Popover mengambang di Desktop */}
+          <div
+            style={
+              typeof window !== 'undefined' && window.innerWidth >= 640
+                ? { top: `${desktopPos.top}px`, left: `${desktopPos.left}px` }
+                : undefined
+            }
+            className="fixed inset-x-0 bottom-0 sm:inset-auto z-[1210] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 sm:w-[220px] max-h-[70dvh] sm:max-h-72 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+          >
             {/* Header Bottom Sheet Mobile */}
-            <div className="sm:hidden px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div className="sm:hidden px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
               <span className="font-bold text-sm text-slate-900">
                 {allLabel}
               </span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="overflow-y-auto p-1.5 divide-y divide-slate-50">
+            <div className="overflow-y-auto overscroll-contain p-2 space-y-0.5">
               <button
                 type="button"
                 onClick={() => handleSelect(allValue)}
@@ -112,8 +109,32 @@ export default function FilterSelect({
               })}
             </div>
           </div>
-        </>
-      )}
-    </div>
+        </div>,
+        document.body
+      )
+    : null;
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`h-8 px-3 rounded-full text-xs font-semibold border flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+          isFiltered
+            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+        }`}
+      >
+        {Icon && <Icon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+        <span>{currentLabel}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {dropdownLayer}
+    </>
   );
 }
