@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
+import { compressImage } from '../utils/compressImage';
 
 export default function MyActivityModal({
   isOpen,
@@ -143,10 +144,10 @@ export default function MyActivityModal({
   };
 
   const handleQrUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!rawFile.type.startsWith('image/')) {
       setStatusMsg({
         type: 'error',
         text: isId
@@ -156,12 +157,12 @@ export default function MyActivityModal({
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
+    if (rawFile.size > 15 * 1024 * 1024) {
       setStatusMsg({
         type: 'error',
         text: isId
-          ? 'Ukuran gambar maksimal 2MB.'
-          : 'Maximum image size is 2MB.',
+          ? 'Ukuran file awal maksimal 15MB.'
+          : 'Max source file size is 15MB.',
       });
       return;
     }
@@ -169,12 +170,22 @@ export default function MyActivityModal({
     setUploadingQr(true);
     setStatusMsg(null);
     try {
-      const ext = file.name.split('.').pop() || 'png';
+      // Kompresi QR ke lebar maks 800px (~150-180 KB) agar tetap tajam saat di-scan
+      const compressedFile = await compressImage(rawFile, {
+        maxDimension: 800,
+        targetMaxKB: 180,
+        initialQuality: 0.88,
+      });
+
+      const ext = compressedFile.name.split('.').pop() || 'jpg';
       const filePath = `${currentUser.id}/qr-${Date.now()}.${ext}`;
 
       const { error: uploadErr } = await supabase.storage
         .from('contributor-qr')
-        .upload(filePath, file, { upsert: true });
+        .upload(filePath, compressedFile, {
+          contentType: compressedFile.type,
+          upsert: true,
+        });
 
       if (uploadErr) throw uploadErr;
 
@@ -186,8 +197,12 @@ export default function MyActivityModal({
       setStatusMsg({
         type: 'success',
         text: isId
-          ? 'Gambar QR diunggah! Jangan lupa klik Simpan Pengaturan.'
-          : 'QR image uploaded! Click Save Settings to apply.',
+          ? `Gambar QR diunggah (${Math.round(
+              compressedFile.size / 1024
+            )} KB)! Klik Simpan Pengaturan untuk menerapkan.`
+          : `QR image uploaded (${Math.round(
+              compressedFile.size / 1024
+            )} KB)! Click Save Settings to apply.`,
       });
     } catch (err) {
       setStatusMsg({

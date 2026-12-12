@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Star,
   Camera,
@@ -7,15 +7,13 @@ import {
   CheckCircle2,
   MessageSquarePlus,
   X,
+  Image as ImageIcon,
+  ZoomIn,
 } from 'lucide-react';
 import { UI_TEXT } from '../data/restaurants';
-import {
-  supabase,
-  isSupabaseConfigured,
-  uploadProofImage,
-} from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { compressImage } from '../utils/compressImage';
 
-// Contoh ulasan komunitas bawaan untuk demo awal
 const INITIAL_SAMPLE_REVIEWS = {
   'resto-1': [
     {
@@ -26,6 +24,8 @@ const INITIAL_SAMPLE_REVIEWS = {
       comment:
         'Chicken paitan ramen and gyoza taste super authentic. Official halal certificate is displayed right next to the ticket vending machine.',
       verification_tag: 'cert_seen',
+      photo_urls: [],
+      photo_tag: null,
       proof_image_url: null,
       created_at: '2026-11-18T09:30:00Z',
     },
@@ -37,6 +37,8 @@ const INITIAL_SAMPLE_REVIEWS = {
       comment:
         'Friendly staff who speak basic English. Small prayer space available upstairs with clean wudu area.',
       verification_tag: 'prayer_friendly',
+      photo_urls: [],
+      photo_tag: null,
       proof_image_url: null,
       created_at: '2026-12-02T14:15:00Z',
     },
@@ -50,6 +52,8 @@ const INITIAL_SAMPLE_REVIEWS = {
       comment:
         'Great stop after visiting Senso-ji Temple. Confirmed with staff that all sauces and broth are 100% alcohol-free.',
       verification_tag: 'staff_confirmed',
+      photo_urls: [],
+      photo_tag: null,
       proof_image_url: null,
       created_at: '2026-11-25T12:00:00Z',
     },
@@ -64,13 +68,13 @@ export default function CommunityReviews({
   onReviewAdded,
 }) {
   const t = UI_TEXT[lang];
+  const isId = lang === 'id';
   const storageKey = `halalfinder_reviews_${restaurantId}`;
 
   const [reviews, setReviews] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
   const [showForm, setShowForm] = useState(false);
 
-  // State form ulasan baru
   const [reviewerName, setReviewerName] = useState(
     () =>
       currentUser?.user_metadata?.full_name ||
@@ -80,11 +84,25 @@ export default function CommunityReviews({
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [verificationTag, setVerificationTag] = useState('');
-  const [photoFile, setPhotoFile] = useState(null);
+
+  // State multi-foto bukti halal (maksimal 2 foto) & lightbox
+  const [reviewFiles, setReviewFiles] = useState([]);
+  const [reviewPreviews, setReviewPreviews] = useState([]);
+  const [photoTag, setPhotoTag] = useState('certificate');
+  const [uploadingReviewPhotos, setUploadingReviewPhotos] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState(null);
+  const reviewPhotoInputRef = useRef(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Muat ulasan dari Supabase (atau fallback ke cache lokal + contoh)
+  const PHOTO_TAG_LABELS = {
+    certificate: isId ? 'Sertifikat / Logo Halal' : 'Halal Cert / Logo',
+    menu: isId ? 'Menu & Bahan' : 'Menu & Ingredients',
+    prayer_room: isId ? 'Musala / Wudu' : 'Prayer Room',
+    food: isId ? 'Hidangan' : 'Food Dish',
+  };
+
   useEffect(() => {
     let isMounted = true;
 
@@ -95,7 +113,7 @@ export default function CommunityReviews({
         const raw = localStorage.getItem(storageKey);
         if (raw) cachedLocal = JSON.parse(raw);
       } catch {
-        // Abaikan error localStorage
+        // Abaikan
       }
 
       if (isSupabaseConfigured) {
@@ -139,6 +157,48 @@ export default function CommunityReviews({
     setShowForm(true);
   };
 
+  const handleSelectReviewPhotos = async (e) => {
+    const chosen = Array.from(e.target.files || []);
+    if (!chosen.length) return;
+
+    const remainingSlots = 2 - reviewFiles.length;
+    const candidates = chosen
+      .filter((f) => f.type.startsWith('image/') && f.size <= 15 * 1024 * 1024)
+      .slice(0, remainingSlots);
+
+    if (!candidates.length) {
+      if (reviewPhotoInputRef.current) reviewPhotoInputRef.current.value = '';
+      return;
+    }
+
+    setUploadingReviewPhotos(true);
+    try {
+      const compressedList = await Promise.all(
+        candidates.map((file) =>
+          compressImage(file, {
+            maxDimension: 1280,
+            targetMaxKB: 220,
+            initialQuality: 0.82,
+          })
+        )
+      );
+
+      const combined = [...reviewFiles, ...compressedList].slice(0, 2);
+      reviewPreviews.forEach((url) => URL.revokeObjectURL(url));
+      setReviewFiles(combined);
+      setReviewPreviews(combined.map((f) => URL.createObjectURL(f)));
+    } finally {
+      setUploadingReviewPhotos(false);
+      if (reviewPhotoInputRef.current) reviewPhotoInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveReviewPhoto = (idx) => {
+    URL.revokeObjectURL(reviewPreviews[idx]);
+    setReviewFiles((prev) => prev.filter((_, i) => i !== idx));
+    setReviewPreviews((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (!reviewerName.trim() || !comment.trim()) return;
@@ -147,24 +207,52 @@ export default function CommunityReviews({
     setErrorMsg('');
 
     try {
-      let proofUrl = null;
-      if (photoFile) {
-        if (isSupabaseConfigured) {
-          proofUrl = await uploadProofImage(photoFile);
+      let uploadedPhotoUrls = [];
+      if (reviewFiles.length > 0) {
+        if (isSupabaseConfigured && currentUser) {
+          setUploadingReviewPhotos(true);
+          try {
+            for (const file of reviewFiles) {
+              const ext = file.name.split('.').pop() || 'jpg';
+              const path = `${currentUser.id}/${restaurantId}-${Date.now()}-${Math.random()
+                .toString(36)
+                .slice(2, 7)}.${ext}`;
+
+              const { error: upErr } = await supabase.storage
+                .from('review-photos')
+                .upload(path, file, {
+                  contentType: file.type,
+                  upsert: false,
+                });
+
+              if (upErr) throw upErr;
+
+              const { data: pub } = supabase.storage
+                .from('review-photos')
+                .getPublicUrl(path);
+
+              if (pub?.publicUrl) {
+                uploadedPhotoUrls.push(pub.publicUrl);
+              }
+            }
+          } finally {
+            setUploadingReviewPhotos(false);
+          }
         } else {
-          // Pratinjau lokal sementara jika .env Supabase belum terpasang
-          proofUrl = URL.createObjectURL(photoFile);
+          uploadedPhotoUrls = reviewFiles.map((f) => URL.createObjectURL(f));
         }
       }
 
       const newReviewPayload = {
         user_id: currentUser?.id || null,
-        restaurant_id: restaurantId,
+        restaurant_id: String(restaurantId),
         reviewer_name: reviewerName.trim(),
         rating: Number(rating),
         comment: comment.trim(),
         verification_tag: verificationTag || null,
-        proof_image_url: proofUrl,
+        photo_urls: uploadedPhotoUrls,
+        photo_tag: uploadedPhotoUrls.length > 0 ? photoTag : null,
+        proof_image_url: uploadedPhotoUrls[0] || null,
       };
 
       let savedReview = {
@@ -183,7 +271,6 @@ export default function CommunityReviews({
         if (error) throw error;
         if (data) savedReview = data;
       } else {
-        // Simpan ke cache lokal jika berjalan offline / tanpa Supabase
         try {
           const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
           localStorage.setItem(
@@ -197,17 +284,16 @@ export default function CommunityReviews({
 
       setReviews((prev) => [savedReview, ...prev]);
 
-      // Perbarui angka rating & jumlah ulasan pada kartu restoran
       if (onReviewAdded) {
         onReviewAdded(restaurantId, Number(rating));
       }
 
-      // Reset form
-      setReviewerName('');
+      reviewPreviews.forEach((url) => URL.revokeObjectURL(url));
+      setReviewFiles([]);
+      setReviewPreviews([]);
       setRating(5);
       setComment('');
       setVerificationTag('');
-      setPhotoFile(null);
       setShowForm(false);
     } catch (err) {
       setErrorMsg(err.message || 'Failed to post review. Please try again.');
@@ -229,7 +315,6 @@ export default function CommunityReviews({
 
   return (
     <div className="pt-3 border-t border-slate-200 space-y-3">
-      {/* Header Bagian Ulasan */}
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
           <span>{t.reviewsSectionTitle}</span>
@@ -261,7 +346,6 @@ export default function CommunityReviews({
         </button>
       </div>
 
-      {/* Form Tambah Ulasan & Bukti Foto */}
       {showForm && (
         <form
           onSubmit={handleSubmitReview}
@@ -273,7 +357,6 @@ export default function CommunityReviews({
             </div>
           )}
 
-          {/* Pilih Bintang Rating + Nama */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <input
               required
@@ -304,7 +387,6 @@ export default function CommunityReviews({
             </div>
           </div>
 
-          {/* Label Konfirmasi Cepat */}
           <div>
             <p className="text-[11px] font-semibold text-slate-600 mb-1.5">
               {t.reviewTagLabel}
@@ -331,7 +413,6 @@ export default function CommunityReviews({
             </div>
           </div>
 
-          {/* Komentar Ulasan */}
           <textarea
             required
             rows={2}
@@ -341,43 +422,92 @@ export default function CommunityReviews({
             className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 focus:border-emerald-500 outline-none"
           />
 
-          {/* Unggah Foto Bukti + Tombol Kirim */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-dashed border-slate-300 hover:border-emerald-500 text-slate-600 cursor-pointer transition max-w-[230px]">
-              <Camera className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate text-[11px]">
-                {photoFile ? photoFile.name : t.uploadReviewPhoto}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-                className="hidden"
-              />
-            </label>
+          {/* Input Multi-Foto Bukti Halal + Kategori */}
+          <div className="space-y-2 pt-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={reviewFiles.length >= 2 || uploadingReviewPhotos}
+                onClick={() => reviewPhotoInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-white border border-dashed border-slate-300 hover:border-emerald-500 disabled:opacity-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  {isId
+                    ? `Tambah Foto Bukti (${reviewFiles.length}/2)`
+                    : `Add Proof Photo (${reviewFiles.length}/2)`}
+                </span>
+              </button>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 ml-auto"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  {t.postingReviewBtn}
-                </>
-              ) : (
-                <>
-                  <Send className="w-3.5 h-3.5" />
-                  {t.postReviewBtn}
-                </>
+              {reviewFiles.length > 0 && (
+                <select
+                  value={photoTag}
+                  onChange={(e) => setPhotoTag(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-emerald-500"
+                >
+                  {Object.entries(PHOTO_TAG_LABELS).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               )}
-            </button>
+
+              <button
+                type="submit"
+                disabled={submitting || uploadingReviewPhotos}
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 ml-auto"
+              >
+                {submitting || uploadingReviewPhotos ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {t.postingReviewBtn}
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    {t.postReviewBtn}
+                  </>
+                )}
+              </button>
+            </div>
+
+            <input
+              ref={reviewPhotoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={handleSelectReviewPhotos}
+              className="hidden"
+            />
+
+            {reviewPreviews.length > 0 && (
+              <div className="flex items-center gap-2">
+                {reviewPreviews.map((src, idx) => (
+                  <div
+                    key={src}
+                    className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0"
+                  >
+                    <img
+                      src={src}
+                      alt={`Preview ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveReviewPhoto(idx)}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white text-[10px] flex items-center justify-center cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </form>
       )}
 
-      {/* Daftar Ulasan Komunitas */}
       {loadingList ? (
         <div className="py-4 flex justify-center text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin" />
@@ -387,63 +517,106 @@ export default function CommunityReviews({
           {t.noReviewsYet}
         </p>
       ) : (
-        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-          {reviews.map((rev) => (
-            <div
-              key={rev.id}
-              className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-800">
-                  {rev.reviewer_name}
-                </span>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-0.5">
-                    {Array.from({ length: rev.rating }).map((_, idx) => (
-                      <Star
-                        key={idx}
-                        className="w-3 h-3 fill-amber-400 text-amber-400"
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[10px] text-slate-400">
-                    {formatDate(rev.created_at)}
+        <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+          {reviews.map((rev) => {
+            const photos =
+              Array.isArray(rev.photo_urls) && rev.photo_urls.length > 0
+                ? rev.photo_urls
+                : rev.proof_image_url
+                ? [rev.proof_image_url]
+                : [];
+
+            return (
+              <div
+                key={rev.id}
+                className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800">
+                    {rev.reviewer_name}
                   </span>
-                </div>
-              </div>
-
-              {/* Lencana Konfirmasi */}
-              {rev.verification_tag && t.reviewTags[rev.verification_tag] && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-                  <CheckCircle2 className="w-3 h-3" />
-                  {t.reviewTags[rev.verification_tag]}
-                </span>
-              )}
-
-              <p className="text-slate-600 leading-relaxed">{rev.comment}</p>
-
-              {/* Foto Bukti dari Wisatawan */}
-              {rev.proof_image_url && (
-                <div className="pt-1">
-                  <a
-                    href={rev.proof_image_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block relative group"
-                  >
-                    <img
-                      src={rev.proof_image_url}
-                      alt="Community halal proof"
-                      className="h-24 w-36 object-cover rounded-lg border border-slate-300 group-hover:opacity-90 transition"
-                    />
-                    <span className="absolute bottom-1 left-1 bg-slate-900/75 text-white text-[9px] px-1.5 py-0.5 rounded">
-                      {t.photoProofBadge}
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star
+                          key={idx}
+                          className="w-3 h-3 fill-amber-400 text-amber-400"
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[10px] text-slate-400">
+                      {formatDate(rev.created_at)}
                     </span>
-                  </a>
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {rev.verification_tag && t.reviewTags[rev.verification_tag] && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    {t.reviewTags[rev.verification_tag]}
+                  </span>
+                )}
+
+                <p className="text-slate-600 leading-relaxed">{rev.comment}</p>
+
+                {photos.length > 0 && (
+                  <div className="pt-1.5 space-y-1.5">
+                    {rev.photo_tag && PHOTO_TAG_LABELS[rev.photo_tag] && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <ImageIcon className="w-3 h-3" />
+                        {PHOTO_TAG_LABELS[rev.photo_tag]}
+                      </span>
+                    )}
+                    <div className="flex items-center gap-2">
+                      {photos.map((url, idx) => (
+                        <button
+                          key={`${rev.id}-photo-${idx}`}
+                          type="button"
+                          onClick={() => setLightboxUrl(url)}
+                          className="group relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 cursor-pointer"
+                        >
+                          <img
+                            src={url}
+                            alt="Halal proof"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                          <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-900/65 text-white opacity-90">
+                            <ZoomIn className="w-3 h-3" />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Lightbox Layar Penuh */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs z-[1300] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-2xl w-full flex flex-col items-center"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              className="self-end mb-2 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+            >
+              {isId ? 'Tutup ✕' : 'Close ✕'}
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="Full proof"
+              className="max-h-[80dvh] w-auto rounded-2xl shadow-2xl border border-white/15 object-contain bg-slate-900"
+            />
+          </div>
         </div>
       )}
     </div>

@@ -38,6 +38,7 @@ import {
   Globe,
   Languages,
   ExternalLink,
+  Trophy,
 } from 'lucide-react';
 import {
   RESTAURANTS_DATA,
@@ -53,6 +54,7 @@ import MyActivityModal from './components/MyActivityModal';
 import FilterSelect from './components/FilterSelect';
 import ContributorTipCard from './components/ContributorTipCard';
 import DietaryCardModal from './components/DietaryCardModal';
+import LeaderboardModal from './components/LeaderboardModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
@@ -144,6 +146,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMyActivityOpen, setIsMyActivityOpen] = useState(false);
+  const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((message, type = 'success') => {
@@ -648,6 +651,7 @@ export default function App() {
     isAdminModalOpen ||
     isAuthModalOpen ||
     isMyActivityOpen ||
+    isLeaderboardOpen ||
     isDietaryOpen ||
     Boolean(claimTargetResto) ||
     Boolean(detailModalResto);
@@ -703,6 +707,21 @@ export default function App() {
                 title="Switch Language (EN / ID)"
               >
                 {lang.toUpperCase()}
+              </button>
+
+              {/* Tombol Leaderboard Kontributor */}
+              <button
+                type="button"
+                onClick={() => setIsLeaderboardOpen(true)}
+                title={
+                  lang === 'id'
+                    ? 'Papan Kontributor Teratas'
+                    : 'Top Contributors'
+                }
+                className="h-8 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                <span className="hidden sm:inline">Top</span>
               </button>
 
               {/* Tombol Tambah Tempat / Promo */}
@@ -1678,6 +1697,21 @@ export default function App() {
         country={detailModalResto?.country}
         restaurantName={detailModalResto?.name}
         lang={lang}
+      />
+
+      {/* MODAL LEADERBOARD KONTRIBUTOR */}
+      <LeaderboardModal
+        isOpen={isLeaderboardOpen}
+        onClose={() => setIsLeaderboardOpen(false)}
+        lang={lang}
+        onOpenSubmitSpot={() =>
+          requireAuth(
+            () => setIsSubmitModalOpen(true),
+            lang === 'id'
+              ? 'Masuk sebentar untuk menambahkan restoran halal atau promo usaha baru.'
+              : 'Sign in briefly to submit a new halal restaurant or business promo.'
+          )
+        }
       />
     </div>
   );
