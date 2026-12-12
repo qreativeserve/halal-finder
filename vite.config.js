@@ -10,9 +10,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'HalalFinder Global - Halal Food & Promos',
-        short_name: 'HalalFinder',
-        description: 'Discover verified halal restaurants and Muslim-friendly promos worldwide.',
+        name: 'Halal Finder - Global Halal Food Map',
+        short_name: 'Halal Finder',
+        description: 'Discover verified halal restaurants, prayer rooms, and community halal proof worldwide.',
         theme_color: '#059669',
         background_color: '#f8fafc',
         display: 'standalone',

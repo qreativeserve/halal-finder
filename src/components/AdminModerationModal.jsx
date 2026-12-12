@@ -9,7 +9,6 @@ import {
   Save,
   Loader2,
   ShieldCheck,
-  Tag,
   MapPin,
 } from 'lucide-react';
 import { HALAL_STATUS_CONFIG, UI_TEXT } from '../data/restaurants';
@@ -44,10 +43,6 @@ export default function AdminModerationModal({
     halal_status: 'certified',
     certifier: '',
     opening_hours: '',
-    promo_title_en: '',
-    promo_title_id: '',
-    promo_code: '',
-    promo_valid_until: '',
   });
 
   const fetchAllSpots = useCallback(async () => {
@@ -163,10 +158,6 @@ export default function AdminModerationModal({
       halal_status: row.halal_status || 'certified',
       certifier: row.certifier || '',
       opening_hours: row.opening_hours || '11:00 - 21:00',
-      promo_title_en: row.promo_title_en || '',
-      promo_title_id: row.promo_title_id || '',
-      promo_code: row.promo_code || '',
-      promo_valid_until: row.promo_valid_until || 'Dec 31, 2026',
     });
   };
 
@@ -174,22 +165,10 @@ export default function AdminModerationModal({
     if (!isSupabaseConfigured) return;
     setActionLoadingId(id);
 
-    const hasPromo =
-      (editForm.promo_title_en.trim() || editForm.promo_title_id.trim()) &&
-      editForm.promo_code.trim();
-
     const payload = {
       halal_status: editForm.halal_status,
       certifier: editForm.certifier.trim(),
       opening_hours: editForm.opening_hours.trim(),
-      promo_title_en: hasPromo
-        ? editForm.promo_title_en.trim() || editForm.promo_title_id.trim()
-        : null,
-      promo_title_id: hasPromo
-        ? editForm.promo_title_id.trim() || editForm.promo_title_en.trim()
-        : null,
-      promo_code: hasPromo ? editForm.promo_code.trim().toUpperCase() : null,
-      promo_valid_until: hasPromo ? editForm.promo_valid_until.trim() : null,
     };
 
     const { error } = await supabase
@@ -580,59 +559,6 @@ export default function AdminModerationModal({
                                   })
                                 }
                                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="pt-1 border-t border-emerald-200/70">
-                            <p className="font-bold text-rose-700 flex items-center gap-1 mb-2">
-                              <Tag className="w-3.5 h-3.5" />
-                              Merchant Promo Settings (Leave blank to remove)
-                            </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <input
-                                value={editForm.promo_title_en}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    promo_title_en: e.target.value,
-                                  })
-                                }
-                                placeholder="Promo Title (EN)"
-                                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
-                              />
-                              <input
-                                value={editForm.promo_title_id}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    promo_title_id: e.target.value,
-                                  })
-                                }
-                                placeholder="Judul Promo (ID)"
-                                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
-                              />
-                              <input
-                                value={editForm.promo_code}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    promo_code: e.target.value,
-                                  })
-                                }
-                                placeholder="Promo Code (e.g. RAMEN20)"
-                                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 uppercase"
-                              />
-                              <input
-                                value={editForm.promo_valid_until}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    promo_valid_until: e.target.value,
-                                  })
-                                }
-                                placeholder="Valid Until (e.g. Dec 31, 2026)"
-                                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
                               />
                             </div>
                           </div>

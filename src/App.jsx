@@ -11,7 +11,6 @@ import L from 'leaflet';
 import {
   Search,
   MapPin,
-  Tag,
   ShieldCheck,
   UserCheck,
   Sparkles,
@@ -178,7 +177,6 @@ export default function App() {
   const [selectedCountry, setSelectedCountry] = useState('all');
   const [selectedCity, setSelectedCity] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [onlyPromo, setOnlyPromo] = useState(false);
   const [onlyPrayerRoom, setOnlyPrayerRoom] = useState(false);
   const [onlySaved, setOnlySaved] = useState(false);
 
@@ -187,7 +185,6 @@ export default function App() {
 
   const [activeResto, setActiveResto] = useState(null);
   const [detailModalResto, setDetailModalResto] = useState(null);
-  const [copiedCode, setCopiedCode] = useState(null);
   const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [isDietaryOpen, setIsDietaryOpen] = useState(false);
@@ -303,16 +300,6 @@ export default function App() {
         hasPrayerRoom: row.has_prayer_room,
         rating: Number(row.rating) || 5.0,
         reviewCount: row.review_count || 1,
-        promo: row.promo_code
-          ? {
-              title: { en: row.promo_title_en, id: row.promo_title_id },
-              code: row.promo_code,
-              validUntil: {
-                en: row.promo_valid_until,
-                id: row.promo_valid_until,
-              },
-            }
-          : null,
       }));
 
       const merged = formatted.length > 0 ? formatted : RESTAURANTS_DATA;
@@ -480,7 +467,6 @@ export default function App() {
         const matchesStatus =
           statusFilter === 'all' || resto.halalStatus === statusFilter;
 
-        const matchesPromo = !onlyPromo || Boolean(resto.promo);
         const matchesPrayerRoom = !onlyPrayerRoom || resto.hasPrayerRoom;
         const matchesSaved = !onlySaved || savedIds.includes(resto.id);
 
@@ -489,7 +475,6 @@ export default function App() {
           matchesCountry &&
           matchesCity &&
           matchesStatus &&
-          matchesPromo &&
           matchesPrayerRoom &&
           matchesSaved
         );
@@ -517,7 +502,6 @@ export default function App() {
     selectedCountry,
     selectedCity,
     statusFilter,
-    onlyPromo,
     onlyPrayerRoom,
     onlySaved,
     savedIds,
@@ -528,12 +512,6 @@ export default function App() {
     setActiveResto(resto);
     setMapView({ center: [resto.lat, resto.lng], zoom: 15 });
     setMobileView('map');
-  };
-
-  const handleCopyPromo = (code) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 2000);
   };
 
   const handleShareResto = async (resto) => {
@@ -547,9 +525,6 @@ export default function App() {
     const extras = [];
     if (resto.hasPrayerRoom) {
       extras.push(isId ? 'ada musala' : 'prayer room available');
-    }
-    if (resto.promo?.title?.[lang]) {
-      extras.push(`promo: ${resto.promo.title[lang]}`);
     }
 
     const shareText = isId
@@ -626,7 +601,6 @@ export default function App() {
 
   const hasActiveFilters =
     statusFilter !== 'all' ||
-    onlyPromo ||
     onlyPrayerRoom ||
     onlySaved ||
     selectedCountry !== 'all' ||
@@ -635,7 +609,6 @@ export default function App() {
 
   const resetAllFilters = () => {
     setStatusFilter('all');
-    setOnlyPromo(false);
     setOnlyPrayerRoom(false);
     setOnlySaved(false);
     setSelectedCountry('all');
@@ -724,14 +697,14 @@ export default function App() {
                 <span className="hidden sm:inline">Top</span>
               </button>
 
-              {/* Tombol Tambah Tempat / Promo */}
+              {/* Tombol Tambah Tempat */}
               <button
                 onClick={() =>
                   requireAuth(
                     () => setIsSubmitModalOpen(true),
                     lang === 'id'
-                      ? 'Masuk sebentar untuk menambahkan restoran halal atau promo usaha baru.'
-                      : 'Sign in briefly to submit a new halal restaurant or business promo.'
+                      ? 'Masuk sebentar untuk menambahkan restoran halal baru.'
+                      : 'Sign in briefly to submit a new halal restaurant.'
                   )
                 }
                 className="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
@@ -884,19 +857,6 @@ export default function App() {
                 );
               })}
 
-              {/* Chip Promo */}
-              <button
-                onClick={() => setOnlyPromo(!onlyPromo)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer shrink-0 ${
-                  onlyPromo
-                    ? 'bg-rose-600 text-white border-rose-600'
-                    : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                }`}
-              >
-                <Tag className="w-3 h-3" />
-                Promo ({restaurants.filter((r) => r.promo).length})
-              </button>
-
               {/* Chip Musala */}
               <button
                 onClick={() => setOnlyPrayerRoom(!onlyPrayerRoom)}
@@ -1023,20 +983,6 @@ export default function App() {
                       {resto.cuisine[lang]} • {resto.area}, {resto.city}
                     </p>
 
-                    {resto.promo && (
-                      <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-50/90 border border-rose-200/80 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-rose-700 text-xs font-medium truncate">
-                          <Tag className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {resto.promo.title[lang]}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white px-1.5 py-0.5 rounded shrink-0">
-                          Promo
-                        </span>
-                      </div>
-                    )}
-
                     <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2 text-slate-500">
                         <span className="inline-flex items-center gap-1">
@@ -1150,12 +1096,6 @@ export default function App() {
                         {resto.cuisine[lang]}
                       </p>
 
-                      {resto.promo && (
-                        <div className="mt-2 p-1.5 bg-rose-50 border border-rose-200 rounded text-[11px] text-rose-700 font-medium">
-                          🎁 {resto.promo.title[lang]}
-                        </div>
-                      )}
-
                       <div className="mt-2.5 flex items-center gap-2">
                         <button
                           onClick={() => setDetailModalResto(resto)}
@@ -1208,11 +1148,6 @@ export default function App() {
                       {mobilePreviewResto.distanceKm !== null && (
                         <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
                           {formatDistance(mobilePreviewResto.distanceKm)}
-                        </span>
-                      )}
-                      {mobilePreviewResto.promo && (
-                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded">
-                          Promo
                         </span>
                       )}
                     </div>
@@ -1400,47 +1335,6 @@ export default function App() {
               userId={detailModalResto.user_id}
               lang={lang}
             />
-
-            {/* Kotak Kupon Promo Restoran */}
-            {detailModalResto.promo && (
-              <div className="p-4 rounded-xl bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700">
-                    <Tag className="w-4 h-4" />
-                    {t.promoHeader}
-                  </span>
-                  <span className="text-[11px] text-rose-600">
-                    {t.validUntil} {detailModalResto.promo.validUntil[lang]}
-                  </span>
-                </div>
-                <p className="text-sm font-bold text-slate-900">
-                  {detailModalResto.promo.title[lang]}
-                </p>
-                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-dashed border-rose-300">
-                  <code className="text-xs font-bold tracking-wider text-rose-700">
-                    {detailModalResto.promo.code}
-                  </code>
-                  <button
-                    onClick={() =>
-                      handleCopyPromo(detailModalResto.promo.code)
-                    }
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-rose-700 cursor-pointer"
-                  >
-                    {copiedCode === detailModalResto.promo.code ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        {t.copied}
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        {t.copyCode}
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
 
             {/* Informasi Lokasi & Jam Buka */}
             <div className="space-y-2.5 text-xs text-slate-600">
@@ -1708,8 +1602,8 @@ export default function App() {
           requireAuth(
             () => setIsSubmitModalOpen(true),
             lang === 'id'
-              ? 'Masuk sebentar untuk menambahkan restoran halal atau promo usaha baru.'
-              : 'Sign in briefly to submit a new halal restaurant or business promo.'
+              ? 'Masuk sebentar untuk menambahkan restoran halal baru.'
+              : 'Sign in briefly to submit a new halal restaurant.'
           )
         }
       />

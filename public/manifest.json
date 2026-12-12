@@ -1,7 +1,7 @@
 {
   "name": "Halal Finder",
   "short_name": "Halal Finder",
-  "description": "Global halal restaurant map, prayer rooms, and exclusive traveler promos.",
+  "description": "Global halal restaurant map, prayer rooms, and community halal proof.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",

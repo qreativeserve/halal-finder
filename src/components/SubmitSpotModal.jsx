@@ -10,7 +10,6 @@ import L from 'leaflet';
 import {
   X,
   Upload,
-  Tag,
   LocateFixed,
   Loader2,
   Store,
@@ -179,10 +178,6 @@ export default function SubmitSpotModal({
     lng: initialCoords ? initialCoords.lng.toFixed(6) : '139.691700',
     openingHours: '11:00 - 21:30',
     hasPrayerRoom: false,
-    promoTitleEn: '',
-    promoTitleId: '',
-    promoCode: '',
-    promoValidUntil: 'Dec 31, 2026',
   });
 
   // Reverse Geocoding saat pin peta diklik atau digeser
@@ -359,13 +354,6 @@ export default function SubmitSpotModal({
       const finalNoteEn = form.noteEn.trim() || form.noteId.trim();
       const finalNoteId = form.noteId.trim() || form.noteEn.trim();
 
-      const hasPromo =
-        (form.promoTitleEn.trim() || form.promoTitleId.trim()) &&
-        form.promoCode.trim();
-
-      const finalPromoEn = form.promoTitleEn.trim() || form.promoTitleId.trim();
-      const finalPromoId = form.promoTitleId.trim() || form.promoTitleEn.trim();
-
       const dbPayload = {
         user_id: currentUser?.id || null,
         name: form.name.trim(),
@@ -385,10 +373,6 @@ export default function SubmitSpotModal({
         certificate_url: certificateUrl,
         opening_hours: form.openingHours.trim(),
         has_prayer_room: form.hasPrayerRoom,
-        promo_title_en: hasPromo ? finalPromoEn : null,
-        promo_title_id: hasPromo ? finalPromoId : null,
-        promo_code: hasPromo ? form.promoCode.trim().toUpperCase() : null,
-        promo_valid_until: hasPromo ? form.promoValidUntil.trim() : null,
         submitted_by_role: role,
         is_approved: !isSupabaseConfigured,
       };
@@ -434,19 +418,6 @@ export default function SubmitSpotModal({
         hasPrayerRoom: dbPayload.has_prayer_room,
         rating: 5.0,
         reviewCount: 1,
-        promo: hasPromo
-          ? {
-              title: {
-                en: dbPayload.promo_title_en,
-                id: dbPayload.promo_title_id,
-              },
-              code: dbPayload.promo_code,
-              validUntil: {
-                en: dbPayload.promo_valid_until,
-                id: dbPayload.promo_valid_until,
-              },
-            }
-          : null,
       };
 
       if (isSupabaseConfigured) {
@@ -928,65 +899,6 @@ export default function SubmitSpotModal({
                   className="hidden"
                 />
               </label>
-            </div>
-          </div>
-
-          {/* Bagian Promosi Usaha */}
-          <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 space-y-3">
-            <div className="flex items-center gap-1.5 text-rose-800 font-bold">
-              <Tag className="w-4 h-4" />
-              <span>{t.promoSectionTitle}</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  {t.promoTitleEnLabel}
-                </label>
-                <input
-                  name="promoTitleEn"
-                  value={form.promoTitleEn}
-                  onChange={handleChange}
-                  placeholder="e.g. 15% Off All Ramen Sets"
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 focus:border-rose-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  {t.promoTitleIdLabel}
-                </label>
-                <input
-                  name="promoTitleId"
-                  value={form.promoTitleId}
-                  onChange={handleChange}
-                  placeholder="misal: Diskon 15% Semua Paket Ramen"
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 focus:border-rose-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  {t.promoCodeLabel}
-                </label>
-                <input
-                  name="promoCode"
-                  value={form.promoCode}
-                  onChange={handleChange}
-                  placeholder="HALALGINZA15"
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 focus:border-rose-500 outline-none uppercase"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  {t.promoValidLabel}
-                </label>
-                <input
-                  name="promoValidUntil"
-                  value={form.promoValidUntil}
-                  onChange={handleChange}
-                  placeholder="Dec 31, 2026"
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 focus:border-rose-500 outline-none"
-                />
-              </div>
             </div>
           </div>
 
