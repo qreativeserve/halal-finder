@@ -49,6 +49,7 @@ import ClaimReportModal from './components/ClaimReportModal';
 import AuthModal from './components/AuthModal';
 import MyActivityModal from './components/MyActivityModal';
 import FilterSelect from './components/FilterSelect';
+import ContributorTipCard from './components/ContributorTipCard';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
@@ -273,6 +274,7 @@ export default function App() {
     if (!error && data) {
       const formatted = data.map((row) => ({
         id: row.id,
+        user_id: row.user_id || null,
         name: row.name,
         country: row.country || 'Japan',
         city: row.city,
@@ -1270,6 +1272,13 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {/* Kartu Apresiasi Kontributor (Ucapkan Terima Kasih) */}
+            <ContributorTipCard
+              key={detailModalResto.id}
+              userId={detailModalResto.user_id}
+              lang={lang}
+            />
 
             {/* Kotak Kupon Promo Restoran */}
             {detailModalResto.promo && (
