@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* Merapikan tampilan popup bawaan Leaflet */
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  padding: 2px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+}
+.leaflet-popup-content {
+  margin: 12px 14px;
+}
