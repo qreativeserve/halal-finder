@@ -1374,7 +1374,12 @@ export default function App() {
                 <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p>{detailModalResto.address}</p>
-                  {detailModalResto.localAddress && (
+                  {Boolean(detailModalResto.localAddress?.trim()) &&
+                    !detailModalResto.address
+                      ?.toLowerCase()
+                      .includes(
+                        detailModalResto.localAddress.trim().toLowerCase()
+                      ) && (
                     <div className="bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
                       <span className="block text-[10px] font-semibold text-slate-500">
                         {t.localAddressLabel}
