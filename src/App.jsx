@@ -1423,37 +1423,63 @@ export default function App() {
 
               {/* Tombol Navigasi Google Maps, Apple Maps & Salin Alamat (1 Baris Rapi) */}
               <div className="pt-2 grid grid-cols-3 gap-2">
-                <a
-                  href={
-                    detailModalResto.lat != null && detailModalResto.lng != null
-                      ? `https://www.google.com/maps/dir/?api=1&destination=${detailModalResto.lat},${detailModalResto.lng}&travelmode=transit`
-                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                          `${detailModalResto.name} ${detailModalResto.address}`
-                        )}`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
-                >
-                  <Navigation className="w-3.5 h-3.5 shrink-0" />
-                  <span>Google Maps</span>
-                </a>
+                {(() => {
+                  const placeQuery = encodeURIComponent(
+                    [
+                      detailModalResto.name,
+                      detailModalResto.address,
+                      detailModalResto.city,
+                      detailModalResto.country,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                  );
+                  const hasValidCoords =
+                    detailModalResto.lat != null &&
+                    detailModalResto.lng != null &&
+                    Number.isFinite(Number(detailModalResto.lat)) &&
+                    Number.isFinite(Number(detailModalResto.lng));
 
-                <a
-                  href={
-                    detailModalResto.lat != null && detailModalResto.lng != null
-                      ? `https://maps.apple.com/?daddr=${detailModalResto.lat},${detailModalResto.lng}&dirflg=r`
-                      : `https://maps.apple.com/?q=${encodeURIComponent(
-                          `${detailModalResto.name} ${detailModalResto.address}`
-                        )}`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
-                >
-                  <Navigation className="w-3.5 h-3.5 shrink-0" />
-                  <span>Apple Maps</span>
-                </a>
+                  const googleMapsPlaceUrl = placeQuery
+                    ? `https://www.google.com/maps/search/?api=1&query=${placeQuery}`
+                    : hasValidCoords
+                      ? `https://www.google.com/maps/search/?api=1&query=${detailModalResto.lat},${detailModalResto.lng}`
+                      : 'https://www.google.com/maps';
+
+                  const appleMapsPlaceUrl = placeQuery
+                    ? `https://maps.apple.com/?q=${placeQuery}${
+                        hasValidCoords
+                          ? `&ll=${detailModalResto.lat},${detailModalResto.lng}`
+                          : ''
+                      }`
+                    : hasValidCoords
+                      ? `https://maps.apple.com/?ll=${detailModalResto.lat},${detailModalResto.lng}`
+                      : 'https://maps.apple.com/';
+
+                  return (
+                    <>
+                      <a
+                        href={googleMapsPlaceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>Google Maps</span>
+                      </a>
+
+                      <a
+                        href={appleMapsPlaceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
+                      >
+                        <Navigation className="w-3.5 h-3.5 shrink-0" />
+                        <span>Apple Maps</span>
+                      </a>
+                    </>
+                  );
+                })()}
 
                 <button
                   type="button"
