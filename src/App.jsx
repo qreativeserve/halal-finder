@@ -188,6 +188,7 @@ export default function App() {
   const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [isDietaryOpen, setIsDietaryOpen] = useState(false);
+  const [certErrorId, setCertErrorId] = useState(null);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -1219,33 +1220,26 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88dvh] overflow-y-auto"
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]"
           >
-            {/* Header Modal */}
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold border ${
-                      HALAL_STATUS_CONFIG[detailModalResto.halalStatus].badgeBg
-                    }`}
-                  >
-                    {renderStatusIcon(detailModalResto.halalStatus)}
-                    {HALAL_STATUS_CONFIG[detailModalResto.halalStatus].label[lang]}
+            {/* 1. HEADER TETAP (Tidak ikut ter-scroll) */}
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
+                    HALAL_STATUS_CONFIG[detailModalResto.halalStatus].badgeBg
+                  }`}
+                >
+                  {renderStatusIcon(detailModalResto.halalStatus)}
+                  {HALAL_STATUS_CONFIG[detailModalResto.halalStatus].label[lang]}
+                </span>
+                {detailModalResto.distanceKm !== null && (
+                  <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
+                    {formatDistance(detailModalResto.distanceKm)} {t.awaySuffix}
                   </span>
-                  {detailModalResto.distanceKm !== null && (
-                    <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
-                      {formatDistance(detailModalResto.distanceKm)} {t.awaySuffix}
-                    </span>
-                  )}
-                </div>
-                <h2 className="text-lg font-bold text-slate-900 mt-1.5">
-                  {detailModalResto.name}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {detailModalResto.cuisine[lang]} • {detailModalResto.city}
-                </p>
+                )}
               </div>
+
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -1273,42 +1267,74 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDetailModalResto(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                  aria-label="Close"
+                  className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Kotak Verifikasi Kehalalan */}
-            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-              <p className="text-xs font-bold text-emerald-900">
-                {t.verificationTitle}: {detailModalResto.certifier[lang]}
-              </p>
-              <p className="text-xs text-emerald-800 leading-relaxed">
-                {detailModalResto.verificationNote[lang]}
-              </p>
+            {/* 2. AREA KONTEN YANG BISA DI-SCROLL */}
+            <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {detailModalResto.name}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {detailModalResto.cuisine[lang]} • {detailModalResto.city}
+                </p>
+              </div>
 
-              {detailModalResto.certificateUrl && (
-                <div className="pt-1.5">
-                  <p className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1 mb-1.5">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    {t.proofPhotoLabel}
-                  </p>
-                  <a
-                    href={detailModalResto.certificateUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <img
-                      src={detailModalResto.certificateUrl}
-                      alt="Halal Certificate Proof"
-                      className="w-full max-h-48 object-cover rounded-lg border border-emerald-300 hover:opacity-95 transition"
-                    />
-                  </a>
-                </div>
-              )}
-            </div>
+              {/* Kotak Verifikasi Kehalalan */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <p className="text-xs font-bold text-emerald-900">
+                  {t.verificationTitle}: {detailModalResto.certifier[lang]}
+                </p>
+                <p className="text-xs text-emerald-800 leading-relaxed">
+                  {detailModalResto.verificationNote[lang]}
+                </p>
+
+                {typeof detailModalResto.certificateUrl === 'string' &&
+                  detailModalResto.certificateUrl.trim().startsWith('http') && (
+                    <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                      <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>{t.proofPhotoLabel}</span>
+                      </p>
+
+                      {certErrorId !== detailModalResto.id ? (
+                        <a
+                          href={detailModalResto.certificateUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block w-full overflow-hidden rounded-xl border border-emerald-200 bg-white"
+                        >
+                          <img
+                            src={detailModalResto.certificateUrl}
+                            alt="Halal Certificate Proof"
+                            onError={() => setCertErrorId(detailModalResto.id)}
+                            className="w-full max-h-48 object-cover hover:scale-[1.02] transition-transform"
+                          />
+                        </a>
+                      ) : (
+                        <a
+                          href={detailModalResto.certificateUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 transition"
+                        >
+                          <span>
+                            {lang === 'id'
+                              ? 'Lihat Dokumen Verifikasi'
+                              : 'View Verification Source'}
+                          </span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+              </div>
 
             {/* Tombol Kartu Bahasa Lokal untuk Pelayan */}
             <button
@@ -1361,8 +1387,8 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Tombol Navigasi Google Maps, Apple Maps & Salin Alamat */}
-              <div className="pt-1 flex flex-wrap items-center gap-2">
+              {/* Tombol Navigasi Google Maps, Apple Maps & Salin Alamat (1 Baris Rapi) */}
+              <div className="pt-2 grid grid-cols-3 gap-2">
                 <a
                   href={
                     detailModalResto.lat != null && detailModalResto.lng != null
@@ -1373,11 +1399,10 @@ export default function App() {
                   }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                  className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
                 >
-                  <Navigation className="w-3.5 h-3.5" />
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
                   <span>Google Maps</span>
-                  <ExternalLink className="w-3 h-3 opacity-80" />
                 </a>
 
                 <a
@@ -1390,37 +1415,34 @@ export default function App() {
                   }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-w-[125px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                  className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-xs transition whitespace-nowrap"
                 >
-                  <Navigation className="w-3.5 h-3.5" />
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
                   <span>Apple Maps</span>
-                  <ExternalLink className="w-3 h-3 opacity-80" />
                 </a>
 
-                {(detailModalResto.localAddress || detailModalResto.address) && (
-                  <button
-                    type="button"
-                    onClick={() => handleCopyAddress(detailModalResto)}
-                    className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                    title={
-                      lang === 'id'
-                        ? 'Salin alamat lokal untuk taksi/peta'
-                        : 'Copy local address'
-                    }
-                  >
-                    {copiedAddr ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>{t.copied}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{lang === 'id' ? 'Salin Alamat' : 'Copy'}</span>
-                      </>
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleCopyAddress(detailModalResto)}
+                  className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
+                  title={
+                    lang === 'id'
+                      ? 'Salin alamat lokal untuk taksi/peta'
+                      : 'Copy local address'
+                  }
+                >
+                  {copiedAddr ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{t.copied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>{lang === 'id' ? 'Salin' : 'Copy'}</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -1440,9 +1462,10 @@ export default function App() {
               }
               onReviewAdded={handleReviewAdded}
             />
+            </div>
 
-            {/* Baris Tombol Aksi */}
-            <div className="pt-2 flex flex-wrap gap-2">
+            {/* 3. FOOTER TETAP (2 tombol utama tanpa duplikasi Maps & Share) */}
+            <div className="px-5 py-3 border-t border-slate-100 bg-white grid grid-cols-2 gap-2.5 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               <button
                 onClick={() => toggleSaveOffline(detailModalResto.id)}
                 className={`py-2.5 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
@@ -1464,23 +1487,6 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => handleShareResto(detailModalResto)}
-                className="py-2.5 px-3 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                {sharedLinkCopied ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600" />
-                    {t.linkCopied}
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-4 h-4" />
-                    {t.shareBtn}
-                  </>
-                )}
-              </button>
-
-              <button
                 onClick={() =>
                   requireAuth(
                     () => setClaimTargetResto(detailModalResto),
@@ -1495,18 +1501,6 @@ export default function App() {
                 <Flag className="w-3.5 h-3.5" />
                 <span>{t.claimReportBtn}</span>
               </button>
-
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                  detailModalResto.name + ' ' + detailModalResto.address
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 min-w-[170px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition"
-              >
-                <Navigation className="w-4 h-4" />
-                {t.openMapsBtn}
-              </a>
             </div>
           </div>
         </div>
