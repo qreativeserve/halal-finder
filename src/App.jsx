@@ -283,21 +283,27 @@ export default function App() {
         user_id: row.user_id || null,
         name: row.name,
         country: row.country || 'Japan',
-        city: row.city,
-        area: row.area,
-        cuisine: { en: row.cuisine_en, id: row.cuisine_id },
-        address: row.address,
+        city: row.city || '',
+        area: row.area || '',
+        cuisine: {
+          en: row.cuisine_en || 'Halal Food',
+          id: row.cuisine_id || row.cuisine_en || 'Makanan Halal',
+        },
+        address: row.address || '',
         localAddress: row.local_address,
         lat: row.lat,
         lng: row.lng,
-        halalStatus: row.halal_status,
-        certifier: { en: row.certifier, id: row.certifier },
+        halalStatus: row.halal_status || 'certified',
+        certifier: {
+          en: row.certifier || 'Halal',
+          id: row.certifier || 'Halal',
+        },
         verificationNote: {
-          en: row.verification_note_en,
-          id: row.verification_note_id,
+          en: row.verification_note_en || '',
+          id: row.verification_note_id || row.verification_note_en || '',
         },
         certificateUrl: row.certificate_url,
-        openingHours: row.opening_hours,
+        openingHours: row.opening_hours || '11:00 - 21:00 (Daily)',
         hasPrayerRoom: row.has_prayer_room,
         rating: Number(row.rating) || 5.0,
         reviewCount: row.review_count || 1,
@@ -988,7 +994,7 @@ export default function App() {
                       <div className="flex items-center gap-2 text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" />
-                          {resto.openingHours.split(',')[0]}
+                          {(resto.openingHours || '11:00 - 21:00').split(',')[0]}
                         </span>
                         {resto.hasPrayerRoom && (
                           <span className="px-1.5 py-0.5 bg-teal-50 text-teal-700 rounded font-medium text-[11px]">
@@ -1383,7 +1389,8 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-slate-400 shrink-0" />
                 <span>
-                  {t.openingHoursLabel}: {detailModalResto.openingHours}
+                  {t.openingHoursLabel}:{' '}
+                  {detailModalResto.openingHours || '11:00 - 21:00'}
                 </span>
               </div>
 
