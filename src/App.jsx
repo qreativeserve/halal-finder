@@ -637,11 +637,15 @@ export default function App() {
     setOnlySaved(false);
     setSelectedCountry('all');
     setSelectedCity('all');
+    setActiveResto(null);
     setSearchQuery('');
   };
 
-  // Kartu pratinjau mengambang di HP saat berada di mode Peta
-  const mobilePreviewResto = activeResto || filteredRestaurants[0] || null;
+  // Kartu pratinjau mengambang di HP hanya muncul saat pin / restoran dipilih
+  const mobilePreviewResto =
+    activeResto && filteredRestaurants.some((r) => r.id === activeResto.id)
+      ? activeResto
+      : null;
 
   const anyModalOpen =
     isSubmitModalOpen ||

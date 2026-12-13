@@ -15,6 +15,8 @@ export default defineConfig({
         description: 'Discover verified halal restaurants, prayer rooms, and community halal proof worldwide.',
         theme_color: '#059669',
         background_color: '#f8fafc',
+        start_url: '/',
+        scope: '/',
         display: 'standalone',
         icons: [
           {

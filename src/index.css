@@ -28,3 +28,11 @@ body,
   overflow: hidden;
   overscroll-behavior: none;
 }
+
+.leaflet-control-attribution {
+  font-size: 9px !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(4px);
+  border-top-left-radius: 6px;
+  padding: 1px 5px !important;
+}

@@ -3,6 +3,7 @@
   "short_name": "Halal Finder",
   "description": "Global halal restaurant map, prayer rooms, and community halal proof.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
   "theme_color": "#059669",
