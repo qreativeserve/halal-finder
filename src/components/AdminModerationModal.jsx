@@ -48,15 +48,32 @@ export default function AdminModerationModal({
   const fetchAllSpots = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     setLoading(true);
-    const { data, error } = await supabase
-      .from('restaurants')
-      .select('*')
-      .order('created_at', { ascending: false });
+    try {
+      const PAGE_SIZE = 1000;
+      let allRows = [];
+      let from = 0;
 
-    if (!error && data) {
-      setRows(data);
+      while (true) {
+        const { data: batch, error: batchError } = await supabase
+          .from('restaurants')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (batchError) throw batchError;
+        if (!batch || batch.length === 0) break;
+
+        allRows = allRows.concat(batch);
+        if (batch.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
+      }
+
+      setRows(allRows);
+    } catch (err) {
+      console.warn('Admin fetchAllSpots failed:', err);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   const fetchReports = useCallback(async () => {

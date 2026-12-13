@@ -271,14 +271,29 @@ export default function App() {
 
   const loadFromSupabase = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    const { data, error } = await supabase
-      .from('restaurants')
-      .select('*')
-      .eq('is_approved', true)
-      .order('created_at', { ascending: false });
 
-    if (!error && data) {
-      const formatted = data.map((row) => ({
+    const PAGE_SIZE = 1000;
+    let allRows = [];
+    let from = 0;
+
+    try {
+      while (true) {
+        const { data: batch, error: batchError } = await supabase
+          .from('restaurants')
+          .select('*')
+          .eq('is_approved', true)
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (batchError) throw batchError;
+        if (!batch || batch.length === 0) break;
+
+        allRows = allRows.concat(batch);
+        if (batch.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
+      }
+
+      const formatted = allRows.map((row) => ({
         id: row.id,
         user_id: row.user_id || null,
         name: row.name,
@@ -316,6 +331,8 @@ export default function App() {
       } catch {
         // Abaikan
       }
+    } catch (err) {
+      console.warn('Failed to load restaurants from Supabase:', err);
     }
   }, []);
 
@@ -1375,11 +1392,11 @@ export default function App() {
                 <div className="space-y-1">
                   <p>{detailModalResto.address}</p>
                   {Boolean(detailModalResto.localAddress?.trim()) &&
-                    !detailModalResto.address
-                      ?.toLowerCase()
-                      .includes(
-                        detailModalResto.localAddress.trim().toLowerCase()
-                      ) && (
+                    /[^\u0020-\u024F\u2000-\u206F\s]/.test(
+                      detailModalResto.localAddress.trim()
+                    ) &&
+                    detailModalResto.localAddress.trim().toLowerCase() !==
+                      (detailModalResto.address || '').trim().toLowerCase() && (
                     <div className="bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
                       <span className="block text-[10px] font-semibold text-slate-500">
                         {t.localAddressLabel}
