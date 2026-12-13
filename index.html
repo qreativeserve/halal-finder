@@ -2,20 +2,21 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-    <!-- Judul, Favicon & PWA Manifest -->
-    <title>Halal Finder — Halal Food Map & Community Proof</title>
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/icon.svg" />
-    <link rel="manifest" href="/manifest.json" />
-
-    <!-- Pengaturan Tampilan Layar Penuh Android & iOS -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
     <meta name="theme-color" content="#059669" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Halal Finder" />
+
+    <title>Halal Finder — Global Halal Food Map</title>
+
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <link rel="manifest" href="/manifest.json" />
 
     <!-- Deskripsi SEO & Kartu Pratinjau WhatsApp / Threads / Telegram -->
     <meta
@@ -24,10 +25,7 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://halal-finder-rust.vercel.app/" />
-    <meta
-      property="og:title"
-      content="Halal Finder — Global Halal Food Map"
-    />
+    <meta property="og:title" content="Halal Finder — Global Halal Food Map" />
     <meta
       property="og:description"
       content="Find certified halal & Muslim-owned restaurants, prayer rooms, and community halal proof worldwide."
@@ -48,26 +46,18 @@
           gap: 12px;
         "
       >
-        <div
+        <img
+          src="/logo.png"
+          alt="Halal Finder"
           style="
-            width: 52px;
-            height: 52px;
-            border-radius: 16px;
-            background: linear-gradient(135deg, #059669, #0d9488);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            font-weight: 800;
-            font-size: 24px;
-            box-shadow: 0 8px 20px rgba(5, 150, 105, 0.25);
+            width: 68px;
+            height: 68px;
+            border-radius: 18px;
+            object-fit: cover;
+            box-shadow: 0 8px 20px rgba(5, 150, 105, 0.22);
           "
-        >
-          H
-        </div>
-        <div style="font-weight: 800; font-size: 16px; letter-spacing: -0.01em;">
-          Halal Finder
-        </div>
+        />
+        <div style="font-weight: 800; font-size: 16px;">Halal Finder</div>
         <div style="font-size: 12px; color: #64748b;">
           Memuat peta kuliner halal...
         </div>
