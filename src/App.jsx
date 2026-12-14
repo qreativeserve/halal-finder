@@ -132,6 +132,42 @@ function MainMapRightClickHandler({ onRightClickMap }) {
   return null;
 }
 
+// Cache ikon pin agar tidak membuat ulang DOM/HTML icon berulang kali
+const pinIconCache = new Map();
+function getCachedPin(halalStatus, isSelected) {
+  const key = `${halalStatus}__${isSelected ? 'selected' : 'normal'}`;
+  if (!pinIconCache.has(key)) {
+    pinIconCache.set(key, createCustomPin(halalStatus, isSelected));
+  }
+  return pinIconCache.get(key);
+}
+
+// Memantau area peta yang sedang tampil di layar (dengan margin 25% agar smooth saat digeser)
+function ViewportBoundsWatcher({ onBoundsChange }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map) return;
+    const updateBounds = () => {
+      const bounds = map.getBounds();
+      if (bounds && bounds.isValid()) {
+        onBoundsChange(bounds.pad(0.25));
+      }
+    };
+
+    updateBounds();
+    map.on('moveend', updateBounds);
+    map.on('zoomend', updateBounds);
+
+    return () => {
+      map.off('moveend', updateBounds);
+      map.off('zoomend', updateBounds);
+    };
+  }, [map, onBoundsChange]);
+
+  return null;
+}
+
 export default function App() {
   const [lang, setLang] = useState('en');
   const t = UI_TEXT[lang];
@@ -195,6 +231,7 @@ export default function App() {
   const [claimTargetResto, setClaimTargetResto] = useState(null);
   const [isSyncingSpots, setIsSyncingSpots] = useState(isSupabaseConfigured);
   const [detailExtras, setDetailExtras] = useState({});
+  const [mapBounds, setMapBounds] = useState(null);
 
   const hasHandledDeepLink = useRef(false);
 
@@ -587,6 +624,23 @@ export default function App() {
     savedIds,
     userLocation,
   ]);
+
+  // Hanya render marker yang berada di dalam area pandangan peta (+ pin yang sedang dipilih)
+  const visibleMapRestaurants = useMemo(() => {
+    if (!mapBounds) {
+      return filteredRestaurants.slice(0, 300);
+    }
+
+    const selectedId = activeResto?.id || detailModalResto?.id;
+
+    return filteredRestaurants.filter((resto) => {
+      if (selectedId && resto.id === selectedId) return true;
+      const lat = Number(resto.lat);
+      const lng = Number(resto.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      return mapBounds.contains([lat, lng]);
+    });
+  }, [filteredRestaurants, mapBounds, activeResto?.id, detailModalResto?.id]);
 
   const handleRestoSelect = (resto) => {
     setActiveResto(resto);
@@ -1123,6 +1177,7 @@ export default function App() {
               zoom={mapView.zoom}
               mobileView={mobileView}
             />
+            <ViewportBoundsWatcher onBoundsChange={setMapBounds} />
 
             <MainMapRightClickHandler
               onRightClickMap={(coords) =>
@@ -1151,16 +1206,14 @@ export default function App() {
               </Marker>
             )}
 
-            {filteredRestaurants.map((resto) => {
+            {visibleMapRestaurants.map((resto) => {
               const statusCfg = HALAL_STATUS_CONFIG[resto.halalStatus];
+              const isSelected = activeResto?.id === resto.id;
               return (
                 <Marker
                   key={resto.id}
                   position={[resto.lat, resto.lng]}
-                  icon={createCustomPin(
-                    resto.halalStatus,
-                    activeResto?.id === resto.id
-                  )}
+                  icon={getCachedPin(resto.halalStatus, isSelected)}
                   eventHandlers={{
                     click: () => setActiveResto(resto),
                   }}
