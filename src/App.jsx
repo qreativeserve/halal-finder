@@ -193,6 +193,8 @@ export default function App() {
   const [pickedCoords, setPickedCoords] = useState(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [claimTargetResto, setClaimTargetResto] = useState(null);
+  const [isSyncingSpots, setIsSyncingSpots] = useState(isSupabaseConfigured);
+  const [detailExtras, setDetailExtras] = useState({});
 
   const hasHandledDeepLink = useRef(false);
 
@@ -272,24 +274,47 @@ export default function App() {
     if (!isSupabaseConfigured) return;
 
     const PAGE_SIZE = 1000;
-    let allRows = [];
-    let from = 0;
+    const SELECT_COLUMNS =
+      'id, user_id, name, country, city, area, cuisine_en, cuisine_id, address, local_address, lat, lng, halal_status, certifier, opening_hours, has_prayer_room, rating, review_count';
 
+    setIsSyncingSpots(true);
     try {
-      while (true) {
-        const { data: batch, error: batchError } = await supabase
-          .from('restaurants')
-          .select('*')
-          .eq('is_approved', true)
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
+      const {
+        data: firstBatch,
+        error: firstError,
+        count,
+      } = await supabase
+        .from('restaurants')
+        .select(SELECT_COLUMNS, { count: 'exact' })
+        .eq('is_approved', true)
+        .order('created_at', { ascending: false })
+        .range(0, PAGE_SIZE - 1);
 
-        if (batchError) throw batchError;
-        if (!batch || batch.length === 0) break;
+      if (firstError) throw firstError;
 
-        allRows = allRows.concat(batch);
-        if (batch.length < PAGE_SIZE) break;
-        from += PAGE_SIZE;
+      let allRows = firstBatch || [];
+      const totalRows = count ?? allRows.length;
+
+      if (totalRows > PAGE_SIZE) {
+        const remainingPromises = [];
+        for (let from = PAGE_SIZE; from < totalRows; from += PAGE_SIZE) {
+          remainingPromises.push(
+            supabase
+              .from('restaurants')
+              .select(SELECT_COLUMNS)
+              .eq('is_approved', true)
+              .order('created_at', { ascending: false })
+              .range(from, from + PAGE_SIZE - 1)
+          );
+        }
+
+        const results = await Promise.all(remainingPromises);
+        for (const res of results) {
+          if (res.error) throw res.error;
+          if (res.data?.length) {
+            allRows = allRows.concat(res.data);
+          }
+        }
       }
 
       const formatted = allRows.map((row) => ({
@@ -312,11 +337,6 @@ export default function App() {
           en: row.certifier || 'Halal',
           id: row.certifier || 'Halal',
         },
-        verificationNote: {
-          en: row.verification_note_en || '',
-          id: row.verification_note_id || row.verification_note_en || '',
-        },
-        certificateUrl: row.certificate_url,
         openingHours: row.opening_hours || '11:00 - 21:00 (Daily)',
         hasPrayerRoom: row.has_prayer_room,
         rating: Number(row.rating) || 5.0,
@@ -332,6 +352,8 @@ export default function App() {
       }
     } catch (err) {
       console.warn('Failed to load restaurants from Supabase:', err);
+    } finally {
+      setIsSyncingSpots(false);
     }
   }, []);
 
@@ -341,6 +363,41 @@ export default function App() {
     }, 0);
     return () => clearTimeout(id);
   }, [loadFromSupabase]);
+
+  // Muat kolom detail berat (catatan verifikasi & foto sertifikat) hanya saat modal detail dibuka
+  useEffect(() => {
+    if (!detailModalResto || !isSupabaseConfigured) return;
+    if (
+      detailModalResto.verificationNote ||
+      detailExtras[detailModalResto.id]
+    ) {
+      return;
+    }
+
+    let active = true;
+    supabase
+      .from('restaurants')
+      .select('verification_note_en, verification_note_id, certificate_url')
+      .eq('id', detailModalResto.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data) return;
+        setDetailExtras((prev) => ({
+          ...prev,
+          [detailModalResto.id]: {
+            verificationNote: {
+              en: data.verification_note_en || '',
+              id: data.verification_note_id || data.verification_note_en || '',
+            },
+            certificateUrl: data.certificate_url || null,
+          },
+        }));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [detailModalResto, detailExtras]);
 
   useEffect(() => {
     if (hasHandledDeepLink.current || restaurants.length === 0) return;
@@ -926,7 +983,11 @@ export default function App() {
         >
           <div className="px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-600">
-              {t.showingCount(filteredRestaurants.length)}
+              {isSyncingSpots
+                ? lang === 'id'
+                  ? 'Memuat daftar tempat halal...'
+                  : 'Loading halal dining spots...'
+                : t.showingCount(filteredRestaurants.length)}
             </span>
             {hasActiveFilters && (
               <button
@@ -1224,9 +1285,13 @@ export default function App() {
                 <>
                   <List className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
-                    {lang === 'id'
-                      ? `Lihat Daftar (${filteredRestaurants.length})`
-                      : `Show List (${filteredRestaurants.length})`}
+                    {isSyncingSpots
+                      ? lang === 'id'
+                        ? 'Memuat Daftar...'
+                        : 'Loading List...'
+                      : lang === 'id'
+                        ? `Lihat Daftar (${filteredRestaurants.length})`
+                        : `Show List (${filteredRestaurants.length})`}
                   </span>
                 </>
               ) : (
@@ -1315,54 +1380,68 @@ export default function App() {
               </div>
 
               {/* Kotak Verifikasi Kehalalan */}
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                <p className="text-xs font-bold text-emerald-900">
-                  {t.verificationTitle}: {detailModalResto.certifier[lang]}
-                </p>
-                <p className="text-xs text-emerald-800 leading-relaxed">
-                  {detailModalResto.verificationNote[lang]}
-                </p>
+              {(() => {
+                const extra = detailExtras[detailModalResto.id];
+                const verificationNote =
+                  extra?.verificationNote || detailModalResto.verificationNote;
+                const certificateUrl =
+                  extra?.certificateUrl ?? detailModalResto.certificateUrl;
 
-                {typeof detailModalResto.certificateUrl === 'string' &&
-                  detailModalResto.certificateUrl.trim().startsWith('http') && (
-                    <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
-                      <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        <span>{t.proofPhotoLabel}</span>
+                return (
+                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                    <p className="text-xs font-bold text-emerald-900">
+                      {t.verificationTitle}: {detailModalResto.certifier[lang]}
+                    </p>
+                    {verificationNote?.[lang] && (
+                      <p className="text-xs text-emerald-800 leading-relaxed">
+                        {verificationNote[lang]}
                       </p>
+                    )}
 
-                      {certErrorId !== detailModalResto.id ? (
-                        <a
-                          href={detailModalResto.certificateUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block w-full overflow-hidden rounded-xl border border-emerald-200 bg-white"
-                        >
-                          <img
-                            src={detailModalResto.certificateUrl}
-                            alt="Halal Certificate Proof"
-                            onError={() => setCertErrorId(detailModalResto.id)}
-                            className="w-full max-h-48 object-cover hover:scale-[1.02] transition-transform"
-                          />
-                        </a>
-                      ) : (
-                        <a
-                          href={detailModalResto.certificateUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 transition"
-                        >
-                          <span>
-                            {lang === 'id'
-                              ? 'Lihat Dokumen Verifikasi'
-                              : 'View Verification Source'}
-                          </span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                    {typeof certificateUrl === 'string' &&
+                      certificateUrl.trim().startsWith('http') && (
+                        <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                          <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>{t.proofPhotoLabel}</span>
+                          </p>
+
+                          {certErrorId !== detailModalResto.id ? (
+                            <a
+                              href={certificateUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block w-full overflow-hidden rounded-xl border border-emerald-200 bg-white"
+                            >
+                              <img
+                                src={certificateUrl}
+                                alt="Halal Certificate Proof"
+                                onError={() =>
+                                  setCertErrorId(detailModalResto.id)
+                                }
+                                className="w-full max-h-48 object-cover hover:scale-[1.02] transition-transform"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              href={certificateUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 transition"
+                            >
+                              <span>
+                                {lang === 'id'
+                                  ? 'Lihat Dokumen Verifikasi'
+                                  : 'View Verification Source'}
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
                       )}
-                    </div>
-                  )}
-              </div>
+                  </div>
+                );
+              })()}
 
             {/* Tombol Kartu Bahasa Lokal untuk Pelayan */}
             <button
