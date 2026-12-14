@@ -106,20 +106,60 @@ const userLocationIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-function MapController({ center, zoom, mobileView }) {
+function MapController({ center, zoom, mobileView, onBoundsChange }) {
   const map = useMap();
+  const lastTargetRef = useRef(null);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       map.invalidateSize();
+      if (onBoundsChange && map.getBounds()?.isValid()) {
+        onBoundsChange(map.getBounds().pad(0.25));
+      }
     }, 120);
     return () => clearTimeout(timer);
-  }, [map, mobileView]);
+  }, [map, mobileView, onBoundsChange]);
 
   useEffect(() => {
-    if (center) {
-      map.flyTo(center, zoom, { duration: 0.9 });
+    if (!center || !Array.isArray(center) || center.length < 2) return;
+    const [lat, lng] = center;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const key = `${lat.toFixed(5)},${lng.toFixed(5)},${zoom}`;
+    if (lastTargetRef.current === key) return;
+    lastTargetRef.current = key;
+
+    const currentCenter = map.getCenter();
+    const dist = currentCenter ? currentCenter.distanceTo([lat, lng]) : Infinity;
+    const zoomDiff = Math.abs((map.getZoom() ?? zoom) - zoom);
+
+    // Jika jarak sangat dekat & zoom sama, cukup setView tanpa animasi berat
+    if (dist < 15 && zoomDiff < 0.2) {
+      map.setView([lat, lng], zoom, { animate: false });
+    } else {
+      map.flyTo([lat, lng], zoom, { duration: 0.65 });
     }
   }, [center, zoom, map]);
+
+  useEffect(() => {
+    if (!onBoundsChange) return;
+    const updateBounds = () => {
+      const bounds = map.getBounds();
+      if (bounds && bounds.isValid()) {
+        onBoundsChange(bounds.pad(0.25));
+      }
+    };
+
+    updateBounds();
+    map.on('moveend', updateBounds);
+    map.on('zoomend', updateBounds);
+
+    return () => {
+      map.off('moveend', updateBounds);
+      map.off('zoomend', updateBounds);
+    };
+  }, [map, onBoundsChange]);
+
   return null;
 }
 
@@ -140,32 +180,6 @@ function getCachedPin(halalStatus, isSelected) {
     pinIconCache.set(key, createCustomPin(halalStatus, isSelected));
   }
   return pinIconCache.get(key);
-}
-
-// Memantau area peta yang sedang tampil di layar (dengan margin 25% agar smooth saat digeser)
-function ViewportBoundsWatcher({ onBoundsChange }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!map) return;
-    const updateBounds = () => {
-      const bounds = map.getBounds();
-      if (bounds && bounds.isValid()) {
-        onBoundsChange(bounds.pad(0.25));
-      }
-    };
-
-    updateBounds();
-    map.on('moveend', updateBounds);
-    map.on('zoomend', updateBounds);
-
-    return () => {
-      map.off('moveend', updateBounds);
-      map.off('zoomend', updateBounds);
-    };
-  }, [map, onBoundsChange]);
-
-  return null;
 }
 
 export default function App() {
@@ -1176,8 +1190,8 @@ export default function App() {
               center={mapView.center}
               zoom={mapView.zoom}
               mobileView={mobileView}
+              onBoundsChange={setMapBounds}
             />
-            <ViewportBoundsWatcher onBoundsChange={setMapBounds} />
 
             <MainMapRightClickHandler
               onRightClickMap={(coords) =>
