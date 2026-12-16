@@ -54,111 +54,14 @@ import ContributorTipCard from './components/ContributorTipCard';
 import DietaryCardModal from './components/DietaryCardModal';
 import LeaderboardModal from './components/LeaderboardModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import {
+  readSpotsFromIDB,
+  writeSpotsToIDB,
+  readLastSpotCount,
+  clearLegacySpotsLocalStorage,
+} from './utils/spotsCache';
 
 const FOUNDER_USER_ID = import.meta.env.VITE_FOUNDER_USER_ID || '';
-const SPOTS_CACHE_KEY_V2 = 'halalfinder_cached_spots_v2';
-const SPOTS_CACHE_KEY_LEGACY = 'halalfinder_cached_spots';
-
-function serializeSpotsCompact(spots, omitLongAddress = false) {
-  return spots.map((s) => {
-    const cEn = s.cuisine?.en || 'Halal Food';
-    const cId = s.cuisine?.id || cEn;
-    const certEn = s.certifier?.en || 'Halal';
-    const hours = s.openingHours || '11:00 - 21:00 (Daily)';
-    return [
-      s.id,
-      s.user_id || '',
-      s.name || '',
-      s.country || 'Japan',
-      s.city || '',
-      s.area || '',
-      cEn,
-      cId === cEn ? '' : cId,
-      omitLongAddress ? '' : s.address || '',
-      omitLongAddress ? '' : s.localAddress || '',
-      s.lat,
-      s.lng,
-      s.halalStatus || 'certified',
-      certEn === 'Halal' ? '' : certEn,
-      hours === '11:00 - 21:00 (Daily)' ? '' : hours,
-      s.hasPrayerRoom ? 1 : 0,
-      s.rating ?? 5,
-      s.reviewCount ?? 1,
-    ];
-  });
-}
-
-function deserializeSpotsCompact(rows) {
-  return rows.map((r) => {
-    const cEn = r[6] || 'Halal Food';
-    const cId = r[7] || cEn;
-    const cert = r[13] || 'Halal';
-    return {
-      id: r[0],
-      user_id: r[1] || null,
-      name: r[2] || '',
-      country: r[3] || 'Japan',
-      city: r[4] || '',
-      area: r[5] || '',
-      cuisine: { en: cEn, id: cId },
-      address: r[8] || '',
-      localAddress: r[9] || null,
-      lat: r[10],
-      lng: r[11],
-      halalStatus: r[12] || 'certified',
-      certifier: { en: cert, id: cert },
-      openingHours: r[14] || '11:00 - 21:00 (Daily)',
-      hasPrayerRoom: Boolean(r[15]),
-      rating: Number(r[16]) || 5.0,
-      reviewCount: r[17] || 1,
-    };
-  });
-}
-
-function readCachedSpots() {
-  try {
-    const compactRaw = localStorage.getItem(SPOTS_CACHE_KEY_V2);
-    if (compactRaw) {
-      const parsed = JSON.parse(compactRaw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return deserializeSpotsCompact(parsed);
-      }
-    }
-    const legacyRaw = localStorage.getItem(SPOTS_CACHE_KEY_LEGACY);
-    if (legacyRaw) {
-      const parsed = JSON.parse(legacyRaw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Abaikan cache rusak
-  }
-  return null;
-}
-
-function writeCachedSpots(spots) {
-  try {
-    localStorage.removeItem(SPOTS_CACHE_KEY_LEGACY);
-  } catch {
-    // Abaikan
-  }
-  try {
-    localStorage.setItem(
-      SPOTS_CACHE_KEY_V2,
-      JSON.stringify(serializeSpotsCompact(spots, false))
-    );
-  } catch {
-    try {
-      localStorage.setItem(
-        SPOTS_CACHE_KEY_V2,
-        JSON.stringify(serializeSpotsCompact(spots, true))
-      );
-    } catch {
-      // Abaikan jika penyimpanan penuh
-    }
-  }
-}
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
@@ -312,9 +215,9 @@ export default function App() {
   const [authReasonText, setAuthReasonText] = useState('');
   const pendingActionRef = useRef(null);
 
-  const [restaurants, setRestaurants] = useState(() => {
-    return readCachedSpots() || RESTAURANTS_DATA;
-  });
+  const [restaurants, setRestaurants] = useState(() =>
+    isSupabaseConfigured ? [] : RESTAURANTS_DATA
+  );
 
   const getSavedStorageKey = (userId) =>
     userId ? `halalfinder_saved_${userId}` : 'halalfinder_saved_ids';
@@ -343,10 +246,10 @@ export default function App() {
   const [pickedCoords, setPickedCoords] = useState(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [claimTargetResto, setClaimTargetResto] = useState(null);
-  const [hasCachedSpots] = useState(() => Boolean(readCachedSpots()));
-  const [isSyncingSpots, setIsSyncingSpots] = useState(
-    isSupabaseConfigured && !hasCachedSpots
-  );
+  const [lastSpotCount, setLastSpotCount] = useState(() => readLastSpotCount());
+  const [isSyncingSpots, setIsSyncingSpots] = useState(isSupabaseConfigured);
+  const spotsLoadedFromNetworkRef = useRef(false);
+  const hasIDBCacheRef = useRef(false);
   const [detailExtras, setDetailExtras] = useState({});
   const [mapBounds, setMapBounds] = useState(null);
 
@@ -482,7 +385,7 @@ export default function App() {
     const SELECT_COLUMNS =
       'id, user_id, name, country, city, area, cuisine_en, cuisine_id, address, local_address, lat, lng, halal_status, certifier, opening_hours, has_prayer_room, rating, review_count';
 
-    if (!hasCachedSpots) {
+    if (!hasIDBCacheRef.current && !spotsLoadedFromNetworkRef.current) {
       setIsSyncingSpots(true);
     }
     try {
@@ -556,23 +459,46 @@ export default function App() {
 
       const finalMergedSpots = Array.from(seenIds.values());
       if (finalMergedSpots.length > 0) {
+        spotsLoadedFromNetworkRef.current = true;
         setRestaurants(finalMergedSpots);
-        writeCachedSpots(finalMergedSpots);
-      } else if (!hasCachedSpots) {
+        setLastSpotCount(finalMergedSpots.length);
+        writeSpotsToIDB(finalMergedSpots);
+      } else if (!hasIDBCacheRef.current) {
         setRestaurants(RESTAURANTS_DATA);
       }
     } catch (err) {
       console.warn('Failed to load restaurants from Supabase:', err);
+      if (!hasIDBCacheRef.current && !spotsLoadedFromNetworkRef.current) {
+        setRestaurants((prev) => (prev.length > 0 ? prev : RESTAURANTS_DATA));
+      }
     } finally {
       setIsSyncingSpots(false);
     }
-  }, [hasCachedSpots]);
+  }, []);
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+
+    clearLegacySpotsLocalStorage();
+
+    readSpotsFromIDB().then((cachedSpots) => {
+      if (!active || spotsLoadedFromNetworkRef.current) return;
+      if (cachedSpots && cachedSpots.length > 0) {
+        hasIDBCacheRef.current = true;
+        setRestaurants(cachedSpots);
+        setLastSpotCount(cachedSpots.length);
+        setIsSyncingSpots(false);
+      }
+    });
+
     const id = setTimeout(() => {
       loadFromSupabase();
     }, 0);
-    return () => clearTimeout(id);
+    return () => {
+      active = false;
+      clearTimeout(id);
+    };
   }, [loadFromSupabase]);
 
   // Muat kolom detail berat (catatan verifikasi & foto sertifikat) hanya saat modal detail dibuka
@@ -1304,10 +1230,12 @@ export default function App() {
         >
           <div className="px-4 py-2 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-600">
-              {isSyncingSpots
-                ? lang === 'id'
-                  ? 'Memuat daftar tempat halal...'
-                  : 'Loading halal dining spots...'
+              {isSyncingSpots && restaurants.length === 0
+                ? lastSpotCount && !hasActiveFilters
+                  ? t.showingCount(lastSpotCount)
+                  : lang === 'id'
+                    ? 'Memuat daftar tempat halal...'
+                    : 'Loading halal dining spots...'
                 : t.showingCount(filteredRestaurants.length)}
             </span>
             {hasActiveFilters && (
@@ -1625,10 +1553,14 @@ export default function App() {
                 <>
                   <List className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
-                    {isSyncingSpots
-                      ? lang === 'id'
-                        ? 'Memuat Daftar...'
-                        : 'Loading List...'
+                    {isSyncingSpots && restaurants.length === 0
+                      ? lastSpotCount && !hasActiveFilters
+                        ? lang === 'id'
+                          ? `Lihat Daftar (${lastSpotCount})`
+                          : `Show List (${lastSpotCount})`
+                        : lang === 'id'
+                          ? 'Memuat Daftar...'
+                          : 'Loading List...'
                       : lang === 'id'
                         ? `Lihat Daftar (${filteredRestaurants.length})`
                         : `Show List (${filteredRestaurants.length})`}
@@ -2007,7 +1939,8 @@ export default function App() {
             if (newSpot) {
               setRestaurants((prev) => {
                 const updated = [newSpot, ...prev];
-                writeCachedSpots(updated);
+                setLastSpotCount(updated.length);
+                writeSpotsToIDB(updated);
                 return updated;
               });
               handleRestoSelect(newSpot);
