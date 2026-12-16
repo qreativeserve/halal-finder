@@ -57,6 +57,7 @@ export default function MyActivityModal({
   const [cropImgSize, setCropImgSize] = useState({ w: 0, h: 0 });
   const [cropZoom, setCropZoom] = useState(1);
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
+  const [cropError, setCropError] = useState('');
   const dragStateRef = useRef({
     dragging: false,
     startX: 0,
@@ -255,26 +256,53 @@ export default function MyActivityModal({
   };
 
   const closeCropModal = () => {
-    if (cropSrc) {
+    if (cropSrc && cropSrc.startsWith('blob:')) {
       URL.revokeObjectURL(cropSrc);
     }
     setCropSrc('');
     setCropImgSize({ w: 0, h: 0 });
     setCropZoom(1);
     setCropOffset({ x: 0, y: 0 });
+    setCropError('');
     if (avatarInputRef.current) avatarInputRef.current.value = '';
   };
 
-  const handleAvatarFileSelect = (e) => {
+  const readFileAsDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+
+  const handleAvatarFileSelect = async (e) => {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
 
-    if (!rawFile.type.startsWith('image/')) {
+    const lowerName = (rawFile.name || '').toLowerCase();
+    const isHeic =
+      rawFile.type === 'image/heic' ||
+      rawFile.type === 'image/heif' ||
+      lowerName.endsWith('.heic') ||
+      lowerName.endsWith('.heif');
+
+    if (isHeic) {
+      setStatusMsg({
+        type: 'error',
+        text: isId
+          ? 'Format HEIC belum didukung langsung. Pilih foto JPG, PNG, atau WebP.'
+          : 'HEIC format is not supported directly. Please choose JPG, PNG, or WebP.',
+      });
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+      return;
+    }
+
+    if (rawFile.type && !rawFile.type.startsWith('image/')) {
       setStatusMsg({
         type: 'error',
         text: isId
           ? 'File harus berupa gambar (JPG/PNG/WebP).'
-          : 'File must be an image.',
+          : 'File must be an image (JPG/PNG/WebP).',
       });
       if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
@@ -291,13 +319,48 @@ export default function MyActivityModal({
       return;
     }
 
-    if (cropSrc) {
+    if (cropSrc && cropSrc.startsWith('blob:')) {
       URL.revokeObjectURL(cropSrc);
     }
 
-    const objectUrl = URL.createObjectURL(rawFile);
     setStatusMsg(null);
-    setCropSrc(objectUrl);
+    setCropError('');
+
+    let previewUrl = '';
+    try {
+      const preppedFile = await compressImage(rawFile, {
+        maxDimension: 1200,
+        targetMaxKB: 500,
+        initialQuality: 0.9,
+      });
+      previewUrl = URL.createObjectURL(preppedFile);
+    } catch {
+      try {
+        previewUrl = await readFileAsDataUrl(rawFile);
+      } catch {
+        setStatusMsg({
+          type: 'error',
+          text: isId
+            ? 'Gagal membaca gambar. Coba format JPG/PNG/WebP.'
+            : 'Failed to read image. Please try JPG/PNG/WebP.',
+        });
+        if (avatarInputRef.current) avatarInputRef.current.value = '';
+        return;
+      }
+    }
+
+    if (!previewUrl) {
+      setStatusMsg({
+        type: 'error',
+        text: isId
+          ? 'Format gambar tidak didukung browser (coba JPG/PNG/WebP).'
+          : 'Image format is not supported by this browser (try JPG/PNG/WebP).',
+      });
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+      return;
+    }
+
+    setCropSrc(previewUrl);
     setCropImgSize({ w: 0, h: 0 });
     setCropZoom(1);
     setCropOffset({ x: 0, y: 0 });
@@ -964,45 +1027,78 @@ export default function MyActivityModal({
                 style={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE }}
                 className="relative overflow-hidden rounded-2xl bg-slate-900 select-none touch-none cursor-grab active:cursor-grabbing"
               >
-                <img
-                  ref={cropImgRef}
-                  src={cropSrc}
-                  alt="Crop preview"
-                  draggable={false}
-                  onLoad={(e) => {
-                    const img = e.currentTarget;
-                    setCropImgSize({
-                      w: img.naturalWidth || 1,
-                      h: img.naturalHeight || 1,
-                    });
-                  }}
-                  style={(() => {
-                    if (!cropImgSize.w || !cropImgSize.h) {
-                      return { opacity: 0 };
+                {cropError ? (
+                  <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-rose-200 bg-slate-900">
+                    {cropError}
+                  </div>
+                ) : (
+                  <img
+                    ref={cropImgRef}
+                    src={cropSrc}
+                    alt="Crop preview"
+                    draggable={false}
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.naturalWidth || !img.naturalHeight) {
+                        setCropError(
+                          isId
+                            ? 'Format gambar tidak didukung browser (coba JPG/PNG/WebP).'
+                            : 'Image format is not supported by this browser (try JPG/PNG/WebP).'
+                        );
+                        return;
+                      }
+                      setCropImgSize({
+                        w: img.naturalWidth,
+                        h: img.naturalHeight,
+                      });
+                    }}
+                    onError={() => {
+                      setCropError(
+                        isId
+                          ? 'Gambar tidak dapat dimuat. Gunakan format JPG, PNG, atau WebP.'
+                          : 'Unable to load image. Please use JPG, PNG, or WebP.'
+                      );
+                    }}
+                    className={
+                      !cropImgSize.w || !cropImgSize.h
+                        ? 'w-full h-full object-cover pointer-events-none'
+                        : 'pointer-events-none'
                     }
-                    const baseScale = Math.max(
-                      PREVIEW_SIZE / cropImgSize.w,
-                      PREVIEW_SIZE / cropImgSize.h
-                    );
-                    const displayW = cropImgSize.w * baseScale * cropZoom;
-                    const displayH = cropImgSize.h * baseScale * cropZoom;
-                    const left = (PREVIEW_SIZE - displayW) / 2 + cropOffset.x;
-                    const top = (PREVIEW_SIZE - displayH) / 2 + cropOffset.y;
-                    return {
-                      position: 'absolute',
-                      left,
-                      top,
-                      width: displayW,
-                      height: displayH,
-                      maxWidth: 'none',
-                      pointerEvents: 'none',
-                    };
-                  })()}
-                />
+                    style={(() => {
+                      if (!cropImgSize.w || !cropImgSize.h) {
+                        return undefined;
+                      }
+                      const baseScale = Math.max(
+                        PREVIEW_SIZE / cropImgSize.w,
+                        PREVIEW_SIZE / cropImgSize.h
+                      );
+                      const displayW = cropImgSize.w * baseScale * cropZoom;
+                      const displayH = cropImgSize.h * baseScale * cropZoom;
+                      const left =
+                        (PREVIEW_SIZE - displayW) / 2 + cropOffset.x;
+                      const top =
+                        (PREVIEW_SIZE - displayH) / 2 + cropOffset.y;
+                      return {
+                        position: 'absolute',
+                        left,
+                        top,
+                        width: displayW,
+                        height: displayH,
+                        maxWidth: 'none',
+                      };
+                    })()}
+                  />
+                )}
                 {/* Panduan Lingkaran */}
                 <div className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/90 shadow-[0_0_0_9999px_rgba(15,23,42,0.55)]" />
               </div>
             </div>
+
+            {cropError && (
+              <p className="text-[11px] text-rose-600 text-center font-medium">
+                {cropError}
+              </p>
+            )}
 
             {/* Slider Zoom */}
             <div className="space-y-1.5">
