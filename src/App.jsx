@@ -1532,7 +1532,7 @@ export default function App() {
             {/* Kartu Apresiasi Kontributor (Ucapkan Terima Kasih) */}
             <ContributorTipCard
               key={detailModalResto.id}
-              userId={detailModalResto.user_id}
+              userId={detailModalResto.userId || detailModalResto.user_id}
               lang={lang}
             />
 
