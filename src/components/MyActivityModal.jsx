@@ -52,6 +52,7 @@ export default function MyActivityModal({
   savedIds = [],
   onToggleSave,
   onSelectSpot,
+  onFocusSpot,
   onAvatarUpdated,
   onProfileUpdated,
 }) {
@@ -996,11 +997,15 @@ export default function MyActivityModal({
                         {statusCfg.label[lang]}
                       </span>
 
-                      {spot.is_approved && matchedLiveSpot && onSelectSpot && (
+                      {spot.is_approved && (onFocusSpot || onSelectSpot) && (
                         <button
-                          onClick={() => {
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const target = matchedLiveSpot || spot;
                             onClose();
-                            onSelectSpot(matchedLiveSpot);
+                            (onFocusSpot || onSelectSpot)(target);
                           }}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
                         >
@@ -1102,12 +1107,14 @@ export default function MyActivityModal({
                         {statusCfg.label[lang]}
                       </span>
 
-                      {onSelectSpot && (
+                      {(onFocusSpot || onSelectSpot) && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
                             onClose();
-                            onSelectSpot(spot);
+                            (onFocusSpot || onSelectSpot)(spot);
                           }}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
                         >

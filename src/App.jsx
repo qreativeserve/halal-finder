@@ -837,26 +837,75 @@ export default function App() {
 
   // Hanya render marker yang berada di dalam area pandangan peta (+ pin yang sedang dipilih)
   const visibleMapRestaurants = useMemo(() => {
-    if (!mapBounds) {
-      return filteredRestaurants.slice(0, 200);
-    }
-
     const selectedId = activeResto?.id || detailModalResto?.id;
 
-    return filteredRestaurants
-      .filter((resto) => {
-        if (selectedId && resto.id === selectedId) return true;
-        const lat = Number(resto.lat);
-        const lng = Number(resto.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-        return mapBounds.contains([lat, lng]);
-      })
-      .slice(0, 200);
+    if (!mapBounds) {
+      const initial = filteredRestaurants.slice(0, 200);
+      if (
+        selectedId &&
+        !initial.some((r) => String(r.id) === String(selectedId))
+      ) {
+        const selectedSpot = filteredRestaurants.find(
+          (r) => String(r.id) === String(selectedId)
+        );
+        if (selectedSpot) return [selectedSpot, ...initial.slice(0, 199)];
+      }
+      return initial;
+    }
+
+    const inBounds = filteredRestaurants.filter((resto) => {
+      if (selectedId && String(resto.id) === String(selectedId)) return true;
+      const lat = Number(resto.lat);
+      const lng = Number(resto.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      return mapBounds.contains([lat, lng]);
+    });
+
+    if (inBounds.length <= 200) return inBounds;
+
+    const sliced = inBounds.slice(0, 200);
+    if (
+      selectedId &&
+      !sliced.some((r) => String(r.id) === String(selectedId))
+    ) {
+      const selectedSpot = inBounds.find(
+        (r) => String(r.id) === String(selectedId)
+      );
+      if (selectedSpot) return [selectedSpot, ...sliced.slice(0, 199)];
+    }
+    return sliced;
   }, [filteredRestaurants, mapBounds, activeResto?.id, detailModalResto?.id]);
 
   const handleRestoSelect = (resto) => {
     setActiveResto(resto);
     setMapView({ center: [resto.lat, resto.lng], zoom: 15 });
+    setMobileView('map');
+  };
+
+  const handleFocusSpotFromModal = (spot) => {
+    if (!spot) return;
+    const matched =
+      restaurants.find((r) => String(r.id) === String(spot.id)) || spot;
+    const lat = Number(matched.lat);
+    const lng = Number(matched.lng);
+
+    const isVisibleInFilters = filteredRestaurants.some(
+      (r) => String(r.id) === String(matched.id)
+    );
+    if (!isVisibleInFilters) {
+      setStatusFilter('all');
+      setOnlyPrayerRoom(false);
+      setOnlySaved(false);
+      setSelectedCountry('all');
+      setSelectedCity('all');
+      setSearchQuery('');
+    }
+
+    setIsMyActivityOpen(false);
+    setActiveResto(matched);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      setMapView({ center: [lat, lng], zoom: 16 });
+    }
     setMobileView('map');
   };
 
@@ -2005,7 +2054,8 @@ export default function App() {
         restaurants={restaurants}
         savedIds={savedIds}
         onToggleSave={toggleSaveOffline}
-        onSelectSpot={handleRestoSelect}
+        onSelectSpot={handleFocusSpotFromModal}
+        onFocusSpot={handleFocusSpotFromModal}
         onAvatarUpdated={setProfileAvatarUrl}
         onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
       />
