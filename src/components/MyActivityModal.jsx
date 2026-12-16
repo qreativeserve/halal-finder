@@ -234,6 +234,11 @@ export default function MyActivityModal({
     }
   };
 
+  const handleViewOnMap = (spot) => {
+    (onFocusSpot || onSelectSpot)?.(spot);
+    onClose();
+  };
+
   const getRestaurantName = (restaurantId) => {
     const found =
       restaurants.find((r) => String(r.id) === String(restaurantId)) ||
@@ -1003,9 +1008,7 @@ export default function MyActivityModal({
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            const target = matchedLiveSpot || spot;
-                            onClose();
-                            (onFocusSpot || onSelectSpot)(target);
+                            handleViewOnMap(matchedLiveSpot || spot);
                           }}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
                         >
@@ -1113,8 +1116,7 @@ export default function MyActivityModal({
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            onClose();
-                            (onFocusSpot || onSelectSpot)(spot);
+                            handleViewOnMap(spot);
                           }}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
                         >

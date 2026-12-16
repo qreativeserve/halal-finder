@@ -808,15 +808,19 @@ export default function App() {
     setMobileView('map');
   };
 
-  const handleFocusSpotFromModal = (spot) => {
+  const handleFocusSpotFromActivity = (spot) => {
     if (!spot) return;
-    const matched =
-      restaurants.find((r) => String(r.id) === String(spot.id)) || spot;
-    const lat = Number(matched.lat);
-    const lng = Number(matched.lng);
+    const found = restaurants.find((r) => String(r.id) === String(spot.id));
+    const target = found || spot;
+    const lat = Number(
+      found?.lat ?? found?.latitude ?? spot?.lat ?? spot?.latitude
+    );
+    const lng = Number(
+      found?.lng ?? found?.longitude ?? spot?.lng ?? spot?.longitude
+    );
 
     const isVisibleInFilters = filteredRestaurants.some(
-      (r) => String(r.id) === String(matched.id)
+      (r) => String(r.id) === String(target.id)
     );
     if (!isVisibleInFilters) {
       setStatusFilter('all');
@@ -828,7 +832,8 @@ export default function App() {
     }
 
     setIsMyActivityOpen(false);
-    setActiveResto(matched);
+    setActiveResto(target);
+    setDetailModalResto(target);
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
       setMapView({ center: [lat, lng], zoom: 16 });
     }
@@ -1987,8 +1992,8 @@ export default function App() {
         restaurants={restaurants}
         savedIds={savedIds}
         onToggleSave={toggleSaveOffline}
-        onSelectSpot={handleFocusSpotFromModal}
-        onFocusSpot={handleFocusSpotFromModal}
+        onSelectSpot={handleFocusSpotFromActivity}
+        onFocusSpot={handleFocusSpotFromActivity}
         onAvatarUpdated={setProfileAvatarUrl}
         onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
       />
