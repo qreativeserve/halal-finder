@@ -63,6 +63,60 @@ import {
 
 const FOUNDER_USER_ID = import.meta.env.VITE_FOUNDER_USER_ID || '';
 
+function normalizeSupabaseSpot(row) {
+  if (!row) return null;
+  const lat = Number(row.lat ?? row.latitude);
+  const lng = Number(row.lng ?? row.longitude);
+  const rawCuisineEn =
+    (typeof row.cuisine === 'object' ? row.cuisine?.en : row.cuisine) ||
+    row.cuisine_en ||
+    'Halal Food';
+  const rawCuisineId =
+    (typeof row.cuisine === 'object' ? row.cuisine?.id : row.cuisine) ||
+    row.cuisine_id ||
+    rawCuisineEn ||
+    'Makanan Halal';
+  const rawCertEn =
+    (typeof row.certifier === 'object' ? row.certifier?.en : row.certifier) ||
+    'Halal';
+  const rawCertId =
+    (typeof row.certifier === 'object' ? row.certifier?.id : row.certifier) ||
+    rawCertEn;
+  const rawStatus = row.halalStatus || row.halal_status || 'certified';
+  const safeStatus = HALAL_STATUS_CONFIG[rawStatus] ? rawStatus : 'certified';
+
+  return {
+    id: row.id,
+    user_id: row.user_id || row.userId || null,
+    name: row.name || '',
+    country: row.country || 'Japan',
+    city: row.city || '',
+    area: row.area || '',
+    cuisine: {
+      en: rawCuisineEn,
+      id: rawCuisineId,
+    },
+    address: row.address || '',
+    localAddress: row.localAddress ?? row.local_address ?? null,
+    lat: Number.isFinite(lat) ? lat : 0,
+    lng: Number.isFinite(lng) ? lng : 0,
+    halalStatus: safeStatus,
+    certifier: {
+      en: rawCertEn,
+      id: rawCertId,
+    },
+    openingHours:
+      row.openingHours || row.opening_hours || '11:00 - 21:00 (Daily)',
+    hasPrayerRoom: Boolean(row.hasPrayerRoom ?? row.has_prayer_room),
+    rating: Number(row.rating) || 5.0,
+    reviewCount: row.reviewCount ?? row.review_count ?? 1,
+    distanceKm:
+      typeof row.distanceKm === 'number' && Number.isFinite(row.distanceKm)
+        ? row.distanceKm
+        : null,
+  };
+}
+
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -120,9 +174,13 @@ function MapController({ center, zoom, mobileView, onBoundsChange }) {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      map.invalidateSize();
-      if (onBoundsChange && map.getBounds()?.isValid()) {
-        onBoundsChange(map.getBounds().pad(0.25));
+      try {
+        map.invalidateSize();
+        if (onBoundsChange && map.getBounds()?.isValid()) {
+          onBoundsChange(map.getBounds().pad(0.25));
+        }
+      } catch (err) {
+        console.error('Map invalidateSize error:', err);
       }
     }, 120);
     return () => clearTimeout(timer);
@@ -130,22 +188,35 @@ function MapController({ center, zoom, mobileView, onBoundsChange }) {
 
   useEffect(() => {
     if (!center || !Array.isArray(center) || center.length < 2) return;
-    const [lat, lng] = center;
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const lat = Number(center[0]);
+    const lng = Number(center[1]);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      (lat === 0 && lng === 0)
+    ) {
+      return;
+    }
 
     const key = `${lat.toFixed(5)},${lng.toFixed(5)},${zoom}`;
     if (lastTargetRef.current === key) return;
     lastTargetRef.current = key;
 
-    const currentCenter = map.getCenter();
-    const dist = currentCenter ? currentCenter.distanceTo([lat, lng]) : Infinity;
-    const zoomDiff = Math.abs((map.getZoom() ?? zoom) - zoom);
+    try {
+      const currentCenter = map.getCenter();
+      const dist = currentCenter
+        ? currentCenter.distanceTo([lat, lng])
+        : Infinity;
+      const zoomDiff = Math.abs((map.getZoom() ?? zoom) - zoom);
 
-    // Jika jarak sangat dekat & zoom sama, cukup setView tanpa animasi berat
-    if (dist < 15 && zoomDiff < 0.2) {
-      map.setView([lat, lng], zoom, { animate: false });
-    } else {
-      map.flyTo([lat, lng], zoom, { duration: 0.65 });
+      // Jika jarak sangat dekat & zoom sama, cukup setView tanpa animasi berat
+      if (dist < 15 && zoomDiff < 0.2) {
+        map.setView([lat, lng], zoom, { animate: false });
+      } else {
+        map.flyTo([lat, lng], zoom, { duration: 0.65 });
+      }
+    } catch (err) {
+      console.error('Map navigation error:', err);
     }
   }, [center, zoom, map]);
 
@@ -430,31 +501,7 @@ export default function App() {
       const seenIds = new Map();
       for (const row of allRows) {
         if (!row?.id || seenIds.has(row.id)) continue;
-        seenIds.set(row.id, {
-          id: row.id,
-          user_id: row.user_id || null,
-          name: row.name,
-          country: row.country || 'Japan',
-          city: row.city || '',
-          area: row.area || '',
-          cuisine: {
-            en: row.cuisine_en || 'Halal Food',
-            id: row.cuisine_id || row.cuisine_en || 'Makanan Halal',
-          },
-          address: row.address || '',
-          localAddress: row.local_address,
-          lat: row.lat,
-          lng: row.lng,
-          halalStatus: row.halal_status || 'certified',
-          certifier: {
-            en: row.certifier || 'Halal',
-            id: row.certifier || 'Halal',
-          },
-          openingHours: row.opening_hours || '11:00 - 21:00 (Daily)',
-          hasPrayerRoom: row.has_prayer_room,
-          rating: Number(row.rating) || 5.0,
-          reviewCount: row.review_count || 1,
-        });
+        seenIds.set(row.id, normalizeSupabaseSpot(row));
       }
 
       const finalMergedSpots = Array.from(seenIds.values());
@@ -802,25 +849,54 @@ export default function App() {
     return sliced;
   }, [filteredRestaurants, mapBounds, activeResto?.id, detailModalResto?.id]);
 
-  const handleRestoSelect = (resto) => {
+  const handleRestoSelect = (resto, targetZoom = 15) => {
+    if (!resto) return;
+    const lat = Number(resto.lat ?? resto.latitude);
+    const lng = Number(resto.lng ?? resto.longitude);
+
     setActiveResto(resto);
-    setMapView({ center: [resto.lat, resto.lng], zoom: 15 });
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      (lat !== 0 || lng !== 0)
+    ) {
+      setMapView({ center: [lat, lng], zoom: targetZoom });
+    }
     setMobileView('map');
   };
 
   const handleFocusSpotFromActivity = (spot) => {
     if (!spot) return;
-    const found = restaurants.find((r) => String(r.id) === String(spot.id));
-    const target = found || spot;
-    const lat = Number(
-      found?.lat ?? found?.latitude ?? spot?.lat ?? spot?.latitude
-    );
-    const lng = Number(
-      found?.lng ?? found?.longitude ?? spot?.lng ?? spot?.longitude
-    );
+    const spotName = (spot.name || '').trim().toLowerCase();
+    const spotCity = (spot.city || '').trim().toLowerCase();
+
+    const found =
+      restaurants.find((r) => String(r.id) === String(spot.id)) ||
+      (spotName
+        ? restaurants.find(
+            (r) =>
+              (r.name || '').trim().toLowerCase() === spotName &&
+              (!spotCity || (r.city || '').trim().toLowerCase() === spotCity)
+          )
+        : null);
+
+    const normalized = normalizeSupabaseSpot(found || spot);
+    if (!normalized) return;
+
+    const targetWithDistance = {
+      ...normalized,
+      distanceKm: userLocation
+        ? calculateDistanceKm(
+            userLocation.lat,
+            userLocation.lng,
+            normalized.lat,
+            normalized.lng
+          )
+        : normalized.distanceKm ?? null,
+    };
 
     const isVisibleInFilters = filteredRestaurants.some(
-      (r) => String(r.id) === String(target.id)
+      (r) => String(r.id) === String(targetWithDistance.id)
     );
     if (!isVisibleInFilters) {
       setStatusFilter('all');
@@ -832,12 +908,8 @@ export default function App() {
     }
 
     setIsMyActivityOpen(false);
-    setActiveResto(target);
-    setDetailModalResto(target);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      setMapView({ center: [lat, lng], zoom: 16 });
-    }
-    setMobileView('map');
+    handleRestoSelect(targetWithDistance, 16);
+    setDetailModalResto(targetWithDistance);
   };
 
   const handleShareResto = async (resto) => {
@@ -1597,17 +1669,26 @@ export default function App() {
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                    HALAL_STATUS_CONFIG[detailModalResto.halalStatus].badgeBg
+                    (
+                      HALAL_STATUS_CONFIG[detailModalResto.halalStatus] ||
+                      HALAL_STATUS_CONFIG.certified
+                    ).badgeBg
                   }`}
                 >
                   {renderStatusIcon(detailModalResto.halalStatus)}
-                  {HALAL_STATUS_CONFIG[detailModalResto.halalStatus].label[lang]}
+                  {
+                    (
+                      HALAL_STATUS_CONFIG[detailModalResto.halalStatus] ||
+                      HALAL_STATUS_CONFIG.certified
+                    ).label[lang]
+                  }
                 </span>
-                {detailModalResto.distanceKm !== null && (
-                  <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
-                    {formatDistance(detailModalResto.distanceKm)} {t.awaySuffix}
-                  </span>
-                )}
+                {typeof detailModalResto.distanceKm === 'number' &&
+                  Number.isFinite(detailModalResto.distanceKm) && (
+                    <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
+                      {formatDistance(detailModalResto.distanceKm)} {t.awaySuffix}
+                    </span>
+                  )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1652,7 +1733,10 @@ export default function App() {
                   {detailModalResto.name}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {detailModalResto.cuisine[lang]} • {detailModalResto.city}
+                  {detailModalResto.cuisine?.[lang] ||
+                    detailModalResto.cuisine?.en ||
+                    'Halal Food'}{' '}
+                  • {detailModalResto.city}
                 </p>
               </div>
 
@@ -1667,7 +1751,10 @@ export default function App() {
                 return (
                   <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
                     <p className="text-xs font-bold text-emerald-900">
-                      {t.verificationTitle}: {detailModalResto.certifier[lang]}
+                      {t.verificationTitle}:{' '}
+                      {detailModalResto.certifier?.[lang] ||
+                        detailModalResto.certifier?.en ||
+                        'Halal'}
                     </p>
                     {verificationNote?.[lang] && (
                       <p className="text-xs text-emerald-800 leading-relaxed">
