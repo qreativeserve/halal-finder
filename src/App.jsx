@@ -55,6 +55,8 @@ import DietaryCardModal from './components/DietaryCardModal';
 import LeaderboardModal from './components/LeaderboardModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
+const FOUNDER_USER_ID = import.meta.env.VITE_FOUNDER_USER_ID || '';
+
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -1532,7 +1534,12 @@ export default function App() {
             {/* Kartu Apresiasi Kontributor (Ucapkan Terima Kasih) */}
             <ContributorTipCard
               key={detailModalResto.id}
-              userId={detailModalResto.userId || detailModalResto.user_id}
+              userId={
+                detailModalResto.userId ||
+                detailModalResto.user_id ||
+                FOUNDER_USER_ID ||
+                null
+              }
               lang={lang}
             />
 
