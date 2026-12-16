@@ -14,6 +14,7 @@ import {
   Trash2,
   Award,
   Camera,
+  ZoomIn,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
@@ -48,6 +49,22 @@ export default function MyActivityModal({
   const [avatarUrl, setAvatarUrl] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef(null);
+
+  // State Crop Foto Profil (1:1 bulat)
+  const PREVIEW_SIZE = 240;
+  const OUTPUT_SIZE = 400;
+  const [cropSrc, setCropSrc] = useState('');
+  const [cropImgSize, setCropImgSize] = useState({ w: 0, h: 0 });
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
+  const dragStateRef = useRef({
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+  });
+  const cropImgRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen || !currentUser || !isSupabaseConfigured) return;
@@ -224,7 +241,31 @@ export default function MyActivityModal({
     }
   };
 
-  const handleAvatarUpload = async (e) => {
+  const clampCropOffset = (x, y, zoomVal, imgW, imgH) => {
+    if (!imgW || !imgH) return { x: 0, y: 0 };
+    const baseScale = Math.max(PREVIEW_SIZE / imgW, PREVIEW_SIZE / imgH);
+    const displayW = imgW * baseScale * zoomVal;
+    const displayH = imgH * baseScale * zoomVal;
+    const maxX = Math.max(0, (displayW - PREVIEW_SIZE) / 2);
+    const maxY = Math.max(0, (displayH - PREVIEW_SIZE) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  };
+
+  const closeCropModal = () => {
+    if (cropSrc) {
+      URL.revokeObjectURL(cropSrc);
+    }
+    setCropSrc('');
+    setCropImgSize({ w: 0, h: 0 });
+    setCropZoom(1);
+    setCropOffset({ x: 0, y: 0 });
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
+  const handleAvatarFileSelect = (e) => {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
 
@@ -235,6 +276,7 @@ export default function MyActivityModal({
           ? 'File harus berupa gambar (JPG/PNG/WebP).'
           : 'File must be an image.',
       });
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
     }
 
@@ -245,25 +287,123 @@ export default function MyActivityModal({
           ? 'Ukuran file awal maksimal 15MB.'
           : 'Max source file size is 15MB.',
       });
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
     }
+
+    if (cropSrc) {
+      URL.revokeObjectURL(cropSrc);
+    }
+
+    const objectUrl = URL.createObjectURL(rawFile);
+    setStatusMsg(null);
+    setCropSrc(objectUrl);
+    setCropImgSize({ w: 0, h: 0 });
+    setCropZoom(1);
+    setCropOffset({ x: 0, y: 0 });
+  };
+
+  const handleCropPointerDown = (e) => {
+    if (!cropImgSize.w) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: cropOffset.x,
+      originY: cropOffset.y,
+    };
+  };
+
+  const handleCropPointerMove = (e) => {
+    if (!dragStateRef.current.dragging) return;
+    const dx = e.clientX - dragStateRef.current.startX;
+    const dy = e.clientY - dragStateRef.current.startY;
+    setCropOffset(
+      clampCropOffset(
+        dragStateRef.current.originX + dx,
+        dragStateRef.current.originY + dy,
+        cropZoom,
+        cropImgSize.w,
+        cropImgSize.h
+      )
+    );
+  };
+
+  const handleCropPointerUp = (e) => {
+    if (!dragStateRef.current.dragging) return;
+    dragStateRef.current.dragging = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleZoomChange = (newZoom) => {
+    setCropZoom(newZoom);
+    setCropOffset((prev) =>
+      clampCropOffset(prev.x, prev.y, newZoom, cropImgSize.w, cropImgSize.h)
+    );
+  };
+
+  const handleApplyAvatarCrop = async () => {
+    const imgEl = cropImgRef.current;
+    if (!imgEl || !cropImgSize.w || !cropImgSize.h) return;
 
     setUploadingAvatar(true);
     setStatusMsg(null);
     try {
-      const compressedFile = await compressImage(rawFile, {
-        maxDimension: 400,
-        targetMaxKB: 100,
-        initialQuality: 0.85,
+      const canvas = document.createElement('canvas');
+      canvas.width = OUTPUT_SIZE;
+      canvas.height = OUTPUT_SIZE;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas not supported');
+
+      const baseScale = Math.max(
+        PREVIEW_SIZE / cropImgSize.w,
+        PREVIEW_SIZE / cropImgSize.h
+      );
+      const displayW = cropImgSize.w * baseScale * cropZoom;
+      const displayH = cropImgSize.h * baseScale * cropZoom;
+      const ratio = OUTPUT_SIZE / PREVIEW_SIZE;
+
+      const drawW = displayW * ratio;
+      const drawH = displayH * ratio;
+      const drawX = ((PREVIEW_SIZE - displayW) / 2 + cropOffset.x) * ratio;
+      const drawY = ((PREVIEW_SIZE - displayH) / 2 + cropOffset.y) * ratio;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+      ctx.drawImage(imgEl, drawX, drawY, drawW, drawH);
+
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (result) => {
+            if (result) resolve(result);
+            else reject(new Error('Failed to render cropped image'));
+          },
+          'image/jpeg',
+          0.88
+        );
       });
 
-      const ext = compressedFile.name.split('.').pop() || 'jpg';
-      const filePath = `${currentUser.id}/avatar-${Date.now()}.${ext}`;
+      const croppedFile = new File([blob], 'avatar.jpg', {
+        type: 'image/jpeg',
+      });
+
+      const finalFile = await compressImage(croppedFile, {
+        maxDimension: 400,
+        targetMaxKB: 100,
+        initialQuality: 0.88,
+      });
+
+      const filePath = `${currentUser.id}/avatar-${Date.now()}.jpg`;
 
       const { error: uploadErr } = await supabase.storage
         .from('contributor-qr')
-        .upload(filePath, compressedFile, {
-          contentType: compressedFile.type,
+        .upload(filePath, finalFile, {
+          contentType: finalFile.type || 'image/jpeg',
           upsert: true,
         });
 
@@ -290,6 +430,7 @@ export default function MyActivityModal({
 
       setAvatarUrl(newUrl);
       onAvatarUpdated?.(newUrl);
+      closeCropModal();
       setStatusMsg({
         type: 'success',
         text: isId
@@ -307,7 +448,6 @@ export default function MyActivityModal({
       });
     } finally {
       setUploadingAvatar(false);
-      if (avatarInputRef.current) avatarInputRef.current.value = '';
     }
   };
 
@@ -392,7 +532,7 @@ export default function MyActivityModal({
                 ref={avatarInputRef}
                 type="file"
                 accept="image/*"
-                onChange={handleAvatarUpload}
+                onChange={handleAvatarFileSelect}
                 className="hidden"
               />
             </button>
@@ -782,6 +922,138 @@ export default function MyActivityModal({
           )}
         </div>
       </div>
+
+      {/* Modal Overlay Crop & Penyesuaian Foto Profil (1:1 Bulat) */}
+      {cropSrc && (
+        <div
+          onClick={uploadingAvatar ? undefined : closeCropModal}
+          className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-[1200] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-xs w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">
+                  {isId ? 'Sesuaikan Foto Profil' : 'Adjust Profile Photo'}
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {isId
+                    ? 'Geser dan perbesar agar pas di lingkaran.'
+                    : 'Drag and zoom to fit inside the circle.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={closeCropModal}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Area Preview 240x240px dengan Bingkai Lingkaran */}
+            <div className="flex justify-center">
+              <div
+                onPointerDown={handleCropPointerDown}
+                onPointerMove={handleCropPointerMove}
+                onPointerUp={handleCropPointerUp}
+                onPointerCancel={handleCropPointerUp}
+                style={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE }}
+                className="relative overflow-hidden rounded-2xl bg-slate-900 select-none touch-none cursor-grab active:cursor-grabbing"
+              >
+                <img
+                  ref={cropImgRef}
+                  src={cropSrc}
+                  alt="Crop preview"
+                  draggable={false}
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    setCropImgSize({
+                      w: img.naturalWidth || 1,
+                      h: img.naturalHeight || 1,
+                    });
+                  }}
+                  style={(() => {
+                    if (!cropImgSize.w || !cropImgSize.h) {
+                      return { opacity: 0 };
+                    }
+                    const baseScale = Math.max(
+                      PREVIEW_SIZE / cropImgSize.w,
+                      PREVIEW_SIZE / cropImgSize.h
+                    );
+                    const displayW = cropImgSize.w * baseScale * cropZoom;
+                    const displayH = cropImgSize.h * baseScale * cropZoom;
+                    const left = (PREVIEW_SIZE - displayW) / 2 + cropOffset.x;
+                    const top = (PREVIEW_SIZE - displayH) / 2 + cropOffset.y;
+                    return {
+                      position: 'absolute',
+                      left,
+                      top,
+                      width: displayW,
+                      height: displayH,
+                      maxWidth: 'none',
+                      pointerEvents: 'none',
+                    };
+                  })()}
+                />
+                {/* Panduan Lingkaran */}
+                <div className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/90 shadow-[0_0_0_9999px_rgba(15,23,42,0.55)]" />
+              </div>
+            </div>
+
+            {/* Slider Zoom */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <ZoomIn className="w-3.5 h-3.5 text-emerald-600" />
+                  {isId ? 'Perbesar' : 'Zoom'}
+                </span>
+                <span>{cropZoom.toFixed(1)}x</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={3}
+                step={0.05}
+                value={cropZoom}
+                disabled={uploadingAvatar}
+                onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
+                className="w-full accent-emerald-600 cursor-pointer"
+              />
+            </div>
+
+            {/* Tombol Aksi */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={closeCropModal}
+                className="py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-60"
+              >
+                {isId ? 'Batal' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={uploadingAvatar || !cropImgSize.w}
+                onClick={handleApplyAvatarCrop}
+                className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+              >
+                {uploadingAvatar ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{isId ? 'Menyimpan...' : 'Saving...'}</span>
+                  </>
+                ) : (
+                  <span>{isId ? 'Simpan Foto' : 'Apply Photo'}</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
