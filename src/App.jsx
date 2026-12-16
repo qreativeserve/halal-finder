@@ -193,6 +193,7 @@ export default function App() {
 
   // State Autentikasi
   const [currentUser, setCurrentUser] = useState(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(isSupabaseConfigured);
   const [isAdmin, setIsAdmin] = useState(false);
   const [profileAvatarUrl, setProfileAvatarUrl] = useState('');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -246,7 +247,16 @@ export default function App() {
   const [pickedCoords, setPickedCoords] = useState(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [claimTargetResto, setClaimTargetResto] = useState(null);
-  const [isSyncingSpots, setIsSyncingSpots] = useState(isSupabaseConfigured);
+  const [hasCachedSpots] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('halalfinder_cached_spots'));
+    } catch {
+      return false;
+    }
+  });
+  const [isSyncingSpots, setIsSyncingSpots] = useState(
+    isSupabaseConfigured && !hasCachedSpots
+  );
   const [detailExtras, setDetailExtras] = useState({});
   const [mapBounds, setMapBounds] = useState(null);
 
@@ -260,15 +270,22 @@ export default function App() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setCurrentUser(session?.user ?? null);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        setCurrentUser(session?.user ?? null);
+        setIsCheckingAuth(false);
+      })
+      .catch(() => {
+        setIsCheckingAuth(false);
+      });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const loggedInUser = session?.user ?? null;
       setCurrentUser(loggedInUser);
+      setIsCheckingAuth(false);
       if (!loggedInUser) {
         setIsAdmin(false);
         setProfileAvatarUrl('');
@@ -334,7 +351,9 @@ export default function App() {
     const SELECT_COLUMNS =
       'id, user_id, name, country, city, area, cuisine_en, cuisine_id, address, local_address, lat, lng, halal_status, certifier, opening_hours, has_prayer_room, rating, review_count';
 
-    setIsSyncingSpots(true);
+    if (!hasCachedSpots) {
+      setIsSyncingSpots(true);
+    }
     try {
       const {
         data: firstBatch,
@@ -412,7 +431,7 @@ export default function App() {
     } finally {
       setIsSyncingSpots(false);
     }
-  }, []);
+  }, [hasCachedSpots]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -645,21 +664,36 @@ export default function App() {
     userLocation,
   ]);
 
+  // Paginasi bertahap daftar restoran di sidebar (reset otomatis ke 30 saat filter berubah)
+  const filterKey = `${searchQuery}|${selectedCountry}|${selectedCity}|${statusFilter}|${onlyPrayerRoom}|${onlySaved}`;
+  const [listPagination, setListPagination] = useState({
+    key: filterKey,
+    limit: 30,
+  });
+  const visibleListLimit =
+    listPagination.key === filterKey ? listPagination.limit : 30;
+  const visibleListRestaurants = useMemo(
+    () => filteredRestaurants.slice(0, visibleListLimit),
+    [filteredRestaurants, visibleListLimit]
+  );
+
   // Hanya render marker yang berada di dalam area pandangan peta (+ pin yang sedang dipilih)
   const visibleMapRestaurants = useMemo(() => {
     if (!mapBounds) {
-      return filteredRestaurants.slice(0, 300);
+      return filteredRestaurants.slice(0, 200);
     }
 
     const selectedId = activeResto?.id || detailModalResto?.id;
 
-    return filteredRestaurants.filter((resto) => {
-      if (selectedId && resto.id === selectedId) return true;
-      const lat = Number(resto.lat);
-      const lng = Number(resto.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-      return mapBounds.contains([lat, lng]);
-    });
+    return filteredRestaurants
+      .filter((resto) => {
+        if (selectedId && resto.id === selectedId) return true;
+        const lat = Number(resto.lat);
+        const lng = Number(resto.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+        return mapBounds.contains([lat, lng]);
+      })
+      .slice(0, 200);
   }, [filteredRestaurants, mapBounds, activeResto?.id, detailModalResto?.id]);
 
   const handleRestoSelect = (resto) => {
@@ -877,7 +911,12 @@ export default function App() {
               </button>
 
               {/* Tombol Sign In / Profil Akun */}
-              {currentUser ? (
+              {isCheckingAuth ? (
+                <div
+                  aria-hidden="true"
+                  className="h-7 w-16 rounded-lg bg-slate-200/80 animate-pulse"
+                />
+              ) : currentUser ? (
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => setIsMyActivityOpen(true)}
@@ -1082,97 +1121,116 @@ export default function App() {
                 <p className="text-xs text-slate-500 mt-1">{t.emptyDesc}</p>
               </div>
             ) : (
-              filteredRestaurants.map((resto) => {
-                const statusCfg = HALAL_STATUS_CONFIG[resto.halalStatus];
-                const isSelected = activeResto?.id === resto.id;
-                const isSaved = savedIds.includes(resto.id);
+              <>
+                {visibleListRestaurants.map((resto) => {
+                  const statusCfg = HALAL_STATUS_CONFIG[resto.halalStatus];
+                  const isSelected = activeResto?.id === resto.id;
+                  const isSaved = savedIds.includes(resto.id);
 
-                return (
-                  <div
-                    key={resto.id}
-                    onClick={() => handleRestoSelect(resto)}
-                    className={`p-3.5 rounded-2xl border transition cursor-pointer ${
-                      isSelected
-                        ? 'border-emerald-500 bg-emerald-50/40 shadow-sm'
-                        : 'border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusCfg.badgeBg}`}
-                        >
-                          {renderStatusIcon(resto.halalStatus)}
-                          {statusCfg.label[lang]}
-                        </span>
-
-                        {resto.distanceKm !== null && (
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                            {formatDistance(resto.distanceKm)}
+                  return (
+                    <div
+                      key={resto.id}
+                      onClick={() => handleRestoSelect(resto)}
+                      className={`p-3.5 rounded-2xl border transition cursor-pointer ${
+                        isSelected
+                          ? 'border-emerald-500 bg-emerald-50/40 shadow-sm'
+                          : 'border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusCfg.badgeBg}`}
+                          >
+                            {renderStatusIcon(resto.halalStatus)}
+                            {statusCfg.label[lang]}
                           </span>
-                        )}
+
+                          {resto.distanceKm !== null && (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              {formatDistance(resto.distanceKm)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 text-xs font-bold text-slate-700">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            <span>{resto.rating}</span>
+                          </div>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSaveOffline(resto.id);
+                            }}
+                            title={isSaved ? t.savedOfflineBtn : t.saveOfflineBtn}
+                            className={`p-1 rounded-lg border transition cursor-pointer ${
+                              isSaved
+                                ? 'bg-amber-50 border-amber-300 text-amber-600'
+                                : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
+                            }`}
+                          >
+                            <Bookmark
+                              className={`w-3.5 h-3.5 ${
+                                isSaved ? 'fill-amber-500' : ''
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1 text-xs font-bold text-slate-700">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          <span>{resto.rating}</span>
+                      <h2 className="font-bold text-sm text-slate-900">
+                        {resto.name}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {resto.cuisine[lang]} • {resto.area}, {resto.city}
+                      </p>
+
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" />
+                            {(resto.openingHours || '11:00 - 21:00').split(',')[0]}
+                          </span>
+                          {resto.hasPrayerRoom && (
+                            <span className="px-1.5 py-0.5 bg-teal-50 text-teal-700 rounded font-medium text-[11px]">
+                              {t.prayerRoomBadge}
+                            </span>
+                          )}
                         </div>
 
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggleSaveOffline(resto.id);
+                            setDetailModalResto(resto);
                           }}
-                          title={isSaved ? t.savedOfflineBtn : t.saveOfflineBtn}
-                          className={`p-1 rounded-lg border transition cursor-pointer ${
-                            isSaved
-                              ? 'bg-amber-50 border-amber-300 text-amber-600'
-                              : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
-                          }`}
+                          className="font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                         >
-                          <Bookmark
-                            className={`w-3.5 h-3.5 ${
-                              isSaved ? 'fill-amber-500' : ''
-                            }`}
-                          />
+                          {t.detailsBtn}
                         </button>
                       </div>
                     </div>
+                  );
+                })}
 
-                    <h2 className="font-bold text-sm text-slate-900">
-                      {resto.name}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {resto.cuisine[lang]} • {resto.area}, {resto.city}
-                    </p>
-
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2 text-slate-500">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          {(resto.openingHours || '11:00 - 21:00').split(',')[0]}
-                        </span>
-                        {resto.hasPrayerRoom && (
-                          <span className="px-1.5 py-0.5 bg-teal-50 text-teal-700 rounded font-medium text-[11px]">
-                            {t.prayerRoomBadge}
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDetailModalResto(resto);
-                        }}
-                        className="font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
-                      >
-                        {t.detailsBtn}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+                {filteredRestaurants.length > visibleListLimit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setListPagination({
+                        key: filterKey,
+                        limit: visibleListLimit + 30,
+                      })
+                    }
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    {lang === 'id'
+                      ? `Tampilkan 30 tempat berikutnya (${filteredRestaurants.length - visibleListLimit} tersisa)`
+                      : `Show 30 more (${filteredRestaurants.length - visibleListLimit} remaining)`}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </section>
@@ -1186,6 +1244,7 @@ export default function App() {
           <MapContainer
             center={mapView.center}
             zoom={mapView.zoom}
+            preferCanvas={true}
             className="w-full h-full"
           >
             <TileLayer
