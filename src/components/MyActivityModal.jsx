@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   X,
   Utensils,
@@ -17,6 +17,7 @@ import {
   ZoomIn,
   Pencil,
   Plus,
+  Bookmark,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
@@ -48,6 +49,8 @@ export default function MyActivityModal({
   currentUser,
   lang,
   restaurants = [],
+  savedIds = [],
+  onToggleSave,
   onSelectSpot,
   onAvatarUpdated,
   onProfileUpdated,
@@ -199,6 +202,12 @@ export default function MyActivityModal({
       clearTimeout(timer);
     };
   }, [isOpen, currentUser]);
+
+  const savedSpots = useMemo(() => {
+    if (!savedIds.length || !restaurants.length) return [];
+    const idSet = new Set(savedIds.map(String));
+    return restaurants.filter((r) => idSet.has(String(r.id)));
+  }, [restaurants, savedIds]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -851,11 +860,11 @@ export default function MyActivityModal({
           </button>
         </div>
 
-        {/* 3 Tab Navigasi */}
-        <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 px-2 pt-1.5 shrink-0">
+        {/* 4 Tab Navigasi */}
+        <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-50 px-1.5 pt-1.5 shrink-0">
           <button
             onClick={() => setActiveTab('spots')}
-            className={`pb-2.5 pt-1 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+            className={`pb-2.5 pt-1 px-1 text-[10px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
               activeTab === 'spots'
                 ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -871,7 +880,7 @@ export default function MyActivityModal({
 
           <button
             onClick={() => setActiveTab('reviews')}
-            className={`pb-2.5 pt-1 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+            className={`pb-2.5 pt-1 px-1 text-[10px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
               activeTab === 'reviews'
                 ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -886,15 +895,31 @@ export default function MyActivityModal({
           </button>
 
           <button
+            onClick={() => setActiveTab('saved')}
+            className={`pb-2.5 pt-1 px-1 text-[10px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+              activeTab === 'saved'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {isId
+                ? `Tersimpan (${savedSpots.length})`
+                : `Saved (${savedSpots.length})`}
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('qr')}
-            className={`pb-2.5 pt-1 px-1 text-[11px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+            className={`pb-2.5 pt-1 px-1 text-[10px] sm:text-xs font-bold border-b-2 flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
               activeTab === 'qr'
                 ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <QrCode className="w-3.5 h-3.5 shrink-0" />
-            <span>{isId ? 'Profil & QR Tip' : 'Tip QR'}</span>
+            <span>{isId ? 'Tip QR' : 'Tip QR'}</span>
           </button>
         </div>
 
@@ -1023,6 +1048,77 @@ export default function MyActivityModal({
                   </p>
                 </div>
               ))
+            )
+          ) : activeTab === 'saved' ? (
+            savedSpots.length === 0 ? (
+              <div className="text-center py-10 px-4">
+                <p className="text-sm font-semibold text-slate-700">
+                  {isId ? 'Belum ada restoran tersimpan' : 'No saved spots yet'}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {isId
+                    ? 'Ketuk ikon bookmark di kartu atau halaman detail restoran untuk menyimpannya di sini.'
+                    : 'Tap the bookmark icon on any restaurant card or detail page to save it here.'}
+                </p>
+              </div>
+            ) : (
+              savedSpots.map((spot) => {
+                const statusCfg =
+                  HALAL_STATUS_CONFIG[spot.halalStatus] ||
+                  HALAL_STATUS_CONFIG.certified;
+                return (
+                  <div
+                    key={spot.id}
+                    className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 truncate">
+                          {spot.name}
+                        </h3>
+                        <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {spot.area}, {spot.city} ({spot.country || 'Japan'})
+                          </span>
+                        </p>
+                      </div>
+                      {onToggleSave && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleSave(spot.id)}
+                          title={isId ? 'Hapus dari tersimpan' : 'Remove'}
+                          className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition cursor-pointer shrink-0"
+                        >
+                          <Bookmark className="w-3.5 h-3.5 fill-current" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${statusCfg.badgeBg}`}
+                      >
+                        {statusCfg.label[lang]}
+                      </span>
+
+                      {onSelectSpot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onSelectSpot(spot);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          <span>{isId ? 'Lihat di Peta' : 'View on Map'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
             )
           ) : (
             /* TAB 3: PROFIL & QR TIP */

@@ -316,14 +316,11 @@ export default function App() {
     return readCachedSpots() || RESTAURANTS_DATA;
   });
 
-  const [savedIds, setSavedIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem('halalfinder_saved_ids');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const getSavedStorageKey = (userId) =>
+    userId ? `halalfinder_saved_${userId}` : 'halalfinder_saved_ids';
+
+  const [savedIds, setSavedIds] = useState([]);
+  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCountry, setSelectedCountry] = useState('all');
@@ -383,6 +380,8 @@ export default function App() {
         setIsAdmin(false);
         setProfileAvatarUrl('');
         setProfileFullName('');
+        setSavedIds([]);
+        setOnlySaved(false);
       }
 
       if (loggedInUser && pendingActionRef.current) {
@@ -415,6 +414,8 @@ export default function App() {
     setIsAdmin(false);
     setProfileAvatarUrl('');
     setProfileFullName('');
+    setSavedIds([]);
+    setOnlySaved(false);
   };
 
   // Cek apakah akun yang login memiliki role 'admin' & profil kustom di tabel profiles
@@ -422,6 +423,20 @@ export default function App() {
     if (!isSupabaseConfigured || !currentUser) return;
 
     let isMounted = true;
+    const storageKey = getSavedStorageKey(currentUser.id);
+    let localSaved = [];
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) localSaved = parsed;
+    } catch {
+      localSaved = [];
+    }
+
+    const syncTimer = setTimeout(() => {
+      if (isMounted) setSavedIds(localSaved);
+    }, 0);
+
     supabase
       .from('profiles')
       .select('role, avatar_url, full_name')
@@ -435,8 +450,28 @@ export default function App() {
         }
       });
 
+    // Opsional: sinkronkan saved_spot_ids jika kolom tersedia di tabel profiles
+    supabase
+      .from('profiles')
+      .select('saved_spot_ids')
+      .eq('id', currentUser.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!isMounted || error || !Array.isArray(data?.saved_spot_ids)) return;
+        const merged = Array.from(
+          new Set([...localSaved, ...data.saved_spot_ids])
+        );
+        setSavedIds(merged);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(merged));
+        } catch {
+          // Abaikan
+        }
+      });
+
     return () => {
       isMounted = false;
+      clearTimeout(syncTimer);
     };
   }, [currentUser]);
 
@@ -608,17 +643,40 @@ export default function App() {
   }, [restaurants]);
 
   const toggleSaveOffline = (restoId) => {
-    setSavedIds((prev) => {
-      const next = prev.includes(restoId)
-        ? prev.filter((id) => id !== restoId)
-        : [...prev, restoId];
-      try {
-        localStorage.setItem('halalfinder_saved_ids', JSON.stringify(next));
-      } catch {
-        // Abaikan
-      }
-      return next;
-    });
+    requireAuth(
+      async () => {
+        let uid = currentUser?.id;
+        if (!uid && isSupabaseConfigured) {
+          const { data } = await supabase.auth.getUser();
+          uid = data?.user?.id;
+        }
+        const storageKey = getSavedStorageKey(uid);
+        setSavedIds((prev) => {
+          const next = prev.includes(restoId)
+            ? prev.filter((id) => id !== restoId)
+            : [...prev, restoId];
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(next));
+          } catch {
+            // Abaikan
+          }
+          if (uid && isSupabaseConfigured) {
+            supabase
+              .from('profiles')
+              .update({ saved_spot_ids: next })
+              .eq('id', uid)
+              .then(
+                () => {},
+                () => {}
+              );
+          }
+          return next;
+        });
+      },
+      lang === 'id'
+        ? 'Masuk sebentar untuk menyimpan restoran favorit ke akunmu.'
+        : 'Sign in briefly to save favorite spots to your account.'
+    );
   };
 
   const handleFindNearMe = () => {
@@ -724,7 +782,7 @@ export default function App() {
           statusFilter === 'all' || resto.halalStatus === statusFilter;
 
         const matchesPrayerRoom = !onlyPrayerRoom || resto.hasPrayerRoom;
-        const matchesSaved = !onlySaved || savedIds.includes(resto.id);
+        const matchesSaved = !onlySaved || savedIdSet.has(resto.id);
 
         return (
           matchesSearch &&
@@ -760,7 +818,7 @@ export default function App() {
     statusFilter,
     onlyPrayerRoom,
     onlySaved,
-    savedIds,
+    savedIdSet,
     userLocation,
   ]);
 
@@ -1226,7 +1284,7 @@ export default function App() {
                 {visibleListRestaurants.map((resto) => {
                   const statusCfg = HALAL_STATUS_CONFIG[resto.halalStatus];
                   const isSelected = activeResto?.id === resto.id;
-                  const isSaved = savedIds.includes(resto.id);
+                  const isSaved = savedIdSet.has(resto.id);
 
                   return (
                     <div
@@ -1846,19 +1904,19 @@ export default function App() {
               <button
                 onClick={() => toggleSaveOffline(detailModalResto.id)}
                 className={`py-2.5 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  savedIds.includes(detailModalResto.id)
+                  savedIdSet.has(detailModalResto.id)
                     ? 'bg-amber-50 border-amber-300 text-amber-700'
                     : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <Bookmark
                   className={`w-4 h-4 ${
-                    savedIds.includes(detailModalResto.id)
+                    savedIdSet.has(detailModalResto.id)
                       ? 'fill-amber-500 text-amber-500'
                       : ''
                   }`}
                 />
-                {savedIds.includes(detailModalResto.id)
+                {savedIdSet.has(detailModalResto.id)
                   ? t.savedOfflineBtn
                   : t.saveOfflineBtn}
               </button>
@@ -1945,6 +2003,8 @@ export default function App() {
         currentUser={currentUser}
         lang={lang}
         restaurants={restaurants}
+        savedIds={savedIds}
+        onToggleSave={toggleSaveOffline}
         onSelectSpot={handleRestoSelect}
         onAvatarUpdated={setProfileAvatarUrl}
         onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
