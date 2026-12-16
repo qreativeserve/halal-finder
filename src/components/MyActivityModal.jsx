@@ -15,6 +15,7 @@ import {
   Award,
   Camera,
   ZoomIn,
+  Pencil,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
@@ -28,6 +29,7 @@ export default function MyActivityModal({
   restaurants = [],
   onSelectSpot,
   onAvatarUpdated,
+  onProfileUpdated,
 }) {
   const isId = lang === 'id';
   const [activeTab, setActiveTab] = useState('spots'); // 'spots' | 'reviews' | 'qr'
@@ -49,6 +51,10 @@ export default function MyActivityModal({
   const [avatarUrl, setAvatarUrl] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef(null);
+  const [fullName, setFullName] = useState('');
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [editNameInput, setEditNameInput] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   // State Crop Foto Profil (1:1 bulat)
   const PREVIEW_SIZE = 240;
@@ -114,6 +120,12 @@ export default function MyActivityModal({
               : 'user'
           );
           setAvatarUrl(p.avatar_url || currentUser.user_metadata?.avatar_url || '');
+          setFullName(
+            p.full_name ||
+              currentUser.user_metadata?.full_name ||
+              currentUser.email?.split('@')[0] ||
+              'User'
+          );
           setTipQrUrl(p.tip_qr_url || '');
           setTipMethodLabel(p.tip_method_label || 'QRIS (Indonesia)');
           setTipLink(p.tip_link || '');
@@ -122,6 +134,11 @@ export default function MyActivityModal({
           setApprovedCount(localApproved);
           setProfileRole(localApproved >= 1 ? 'contributor' : 'user');
           setAvatarUrl(currentUser.user_metadata?.avatar_url || '');
+          setFullName(
+            currentUser.user_metadata?.full_name ||
+              currentUser.email?.split('@')[0] ||
+              'User'
+          );
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -141,6 +158,7 @@ export default function MyActivityModal({
   if (!isOpen || !currentUser) return null;
 
   const displayName =
+    fullName ||
     currentUser.user_metadata?.full_name ||
     currentUser.email?.split('@')[0] ||
     'User';
@@ -514,6 +532,70 @@ export default function MyActivityModal({
     }
   };
 
+  const handleStartEditProfile = () => {
+    setEditNameInput(displayName);
+    setIsEditingProfile(true);
+    setStatusMsg(null);
+  };
+
+  const handleSaveProfileName = async (e) => {
+    e?.preventDefault();
+    const trimmedName = editNameInput.trim().slice(0, 50);
+    if (!trimmedName) {
+      setStatusMsg({
+        type: 'error',
+        text: isId
+          ? 'Nama tampilan tidak boleh kosong.'
+          : 'Display name cannot be empty.',
+      });
+      return;
+    }
+
+    setSavingName(true);
+    setStatusMsg(null);
+    try {
+      const { error: profileErr } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            id: currentUser.id,
+            full_name: trimmedName,
+          },
+          { onConflict: 'id' }
+        );
+
+      if (profileErr) throw profileErr;
+
+      const { error: authErr } = await supabase.auth.updateUser({
+        data: {
+          full_name: trimmedName,
+          name: trimmedName,
+        },
+      });
+
+      if (authErr) throw authErr;
+
+      setFullName(trimmedName);
+      setIsEditingProfile(false);
+      onProfileUpdated?.({ fullName: trimmedName });
+      setStatusMsg({
+        type: 'success',
+        text: isId
+          ? 'Nama profil berhasil diperbarui!'
+          : 'Profile name updated!',
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text:
+          err.message ||
+          (isId ? 'Gagal memperbarui nama profil.' : 'Failed to update name.'),
+      });
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const handleSaveTipSettings = async (e) => {
     e.preventDefault();
     setSavingProfile(true);
@@ -599,18 +681,78 @@ export default function MyActivityModal({
                 className="hidden"
               />
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h2 className="font-bold text-base truncate">{displayName}</h2>
-                {isContributorOrAdmin && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-300 text-slate-900 shrink-0">
-                    {profileRole === 'admin' ? 'Admin' : 'Contributor'}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-emerald-100 truncate">
-                {currentUser.email}
-              </p>
+            <div className="min-w-0 flex-1">
+              {isEditingProfile ? (
+                <form onSubmit={handleSaveProfileName} className="space-y-1.5">
+                  <input
+                    type="text"
+                    value={editNameInput}
+                    onChange={(e) => setEditNameInput(e.target.value)}
+                    maxLength={50}
+                    required
+                    autoFocus
+                    disabled={savingName}
+                    placeholder={isId ? 'Nama tampilan...' : 'Display name...'}
+                    className="w-full px-2.5 py-1 rounded-lg bg-white text-slate-900 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-300"
+                  />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="submit"
+                      disabled={savingName}
+                      className="px-2.5 py-1 rounded-md bg-amber-300 hover:bg-amber-200 text-slate-900 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                    >
+                      {savingName
+                        ? isId
+                          ? 'Menyimpan...'
+                          : 'Saving...'
+                        : isId
+                        ? 'Simpan'
+                        : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingName}
+                      onClick={() => setIsEditingProfile(false)}
+                      className="px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-60"
+                    >
+                      {isId ? 'Batal' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingName || uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60"
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>{isId ? 'Ganti Foto' : 'Change Photo'}</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-bold text-base truncate">
+                      {displayName}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={handleStartEditProfile}
+                      title={isId ? 'Edit Profil' : 'Edit Profile'}
+                      className="p-1 rounded-md hover:bg-white/20 text-emerald-100 hover:text-white transition cursor-pointer shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    {isContributorOrAdmin && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-300 text-slate-900 shrink-0">
+                        {profileRole === 'admin' ? 'Admin' : 'Contributor'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-emerald-100 truncate">
+                    {currentUser.email}
+                  </p>
+                </>
+              )}
             </div>
           </div>
 

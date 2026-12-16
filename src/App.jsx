@@ -299,6 +299,7 @@ export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(isSupabaseConfigured);
   const [isAdmin, setIsAdmin] = useState(false);
   const [profileAvatarUrl, setProfileAvatarUrl] = useState('');
+  const [profileFullName, setProfileFullName] = useState('');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMyActivityOpen, setIsMyActivityOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
@@ -381,6 +382,7 @@ export default function App() {
       if (!loggedInUser) {
         setIsAdmin(false);
         setProfileAvatarUrl('');
+        setProfileFullName('');
       }
 
       if (loggedInUser && pendingActionRef.current) {
@@ -412,22 +414,24 @@ export default function App() {
     setCurrentUser(null);
     setIsAdmin(false);
     setProfileAvatarUrl('');
+    setProfileFullName('');
   };
 
-  // Cek apakah akun yang login memiliki role 'admin' & avatar kustom di tabel profiles
+  // Cek apakah akun yang login memiliki role 'admin' & profil kustom di tabel profiles
   useEffect(() => {
     if (!isSupabaseConfigured || !currentUser) return;
 
     let isMounted = true;
     supabase
       .from('profiles')
-      .select('role, avatar_url')
+      .select('role, avatar_url, full_name')
       .eq('id', currentUser.id)
       .single()
       .then(({ data }) => {
         if (isMounted) {
           setIsAdmin(data?.role === 'admin');
           setProfileAvatarUrl(data?.avatar_url || '');
+          setProfileFullName(data?.full_name || '');
         }
       });
 
@@ -879,6 +883,7 @@ export default function App() {
   };
 
   const userDisplayName =
+    profileFullName ||
     currentUser?.user_metadata?.full_name ||
     currentUser?.email?.split('@')[0] ||
     'User';
@@ -1942,6 +1947,7 @@ export default function App() {
         restaurants={restaurants}
         onSelectSpot={handleRestoSelect}
         onAvatarUpdated={setProfileAvatarUrl}
+        onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
       />
 
       {/* MODAL KARTU BAHASA LOKAL UNTUK PELAYAN */}
