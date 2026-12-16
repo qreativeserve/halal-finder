@@ -56,6 +56,109 @@ import LeaderboardModal from './components/LeaderboardModal';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 const FOUNDER_USER_ID = import.meta.env.VITE_FOUNDER_USER_ID || '';
+const SPOTS_CACHE_KEY_V2 = 'halalfinder_cached_spots_v2';
+const SPOTS_CACHE_KEY_LEGACY = 'halalfinder_cached_spots';
+
+function serializeSpotsCompact(spots, omitLongAddress = false) {
+  return spots.map((s) => {
+    const cEn = s.cuisine?.en || 'Halal Food';
+    const cId = s.cuisine?.id || cEn;
+    const certEn = s.certifier?.en || 'Halal';
+    const hours = s.openingHours || '11:00 - 21:00 (Daily)';
+    return [
+      s.id,
+      s.user_id || '',
+      s.name || '',
+      s.country || 'Japan',
+      s.city || '',
+      s.area || '',
+      cEn,
+      cId === cEn ? '' : cId,
+      omitLongAddress ? '' : s.address || '',
+      omitLongAddress ? '' : s.localAddress || '',
+      s.lat,
+      s.lng,
+      s.halalStatus || 'certified',
+      certEn === 'Halal' ? '' : certEn,
+      hours === '11:00 - 21:00 (Daily)' ? '' : hours,
+      s.hasPrayerRoom ? 1 : 0,
+      s.rating ?? 5,
+      s.reviewCount ?? 1,
+    ];
+  });
+}
+
+function deserializeSpotsCompact(rows) {
+  return rows.map((r) => {
+    const cEn = r[6] || 'Halal Food';
+    const cId = r[7] || cEn;
+    const cert = r[13] || 'Halal';
+    return {
+      id: r[0],
+      user_id: r[1] || null,
+      name: r[2] || '',
+      country: r[3] || 'Japan',
+      city: r[4] || '',
+      area: r[5] || '',
+      cuisine: { en: cEn, id: cId },
+      address: r[8] || '',
+      localAddress: r[9] || null,
+      lat: r[10],
+      lng: r[11],
+      halalStatus: r[12] || 'certified',
+      certifier: { en: cert, id: cert },
+      openingHours: r[14] || '11:00 - 21:00 (Daily)',
+      hasPrayerRoom: Boolean(r[15]),
+      rating: Number(r[16]) || 5.0,
+      reviewCount: r[17] || 1,
+    };
+  });
+}
+
+function readCachedSpots() {
+  try {
+    const compactRaw = localStorage.getItem(SPOTS_CACHE_KEY_V2);
+    if (compactRaw) {
+      const parsed = JSON.parse(compactRaw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return deserializeSpotsCompact(parsed);
+      }
+    }
+    const legacyRaw = localStorage.getItem(SPOTS_CACHE_KEY_LEGACY);
+    if (legacyRaw) {
+      const parsed = JSON.parse(legacyRaw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Abaikan cache rusak
+  }
+  return null;
+}
+
+function writeCachedSpots(spots) {
+  try {
+    localStorage.removeItem(SPOTS_CACHE_KEY_LEGACY);
+  } catch {
+    // Abaikan
+  }
+  try {
+    localStorage.setItem(
+      SPOTS_CACHE_KEY_V2,
+      JSON.stringify(serializeSpotsCompact(spots, false))
+    );
+  } catch {
+    try {
+      localStorage.setItem(
+        SPOTS_CACHE_KEY_V2,
+        JSON.stringify(serializeSpotsCompact(spots, true))
+      );
+    } catch {
+      // Abaikan jika penyimpanan penuh
+    }
+  }
+}
 
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
@@ -209,12 +312,7 @@ export default function App() {
   const pendingActionRef = useRef(null);
 
   const [restaurants, setRestaurants] = useState(() => {
-    try {
-      const cached = localStorage.getItem('halalfinder_cached_spots');
-      return cached ? JSON.parse(cached) : RESTAURANTS_DATA;
-    } catch {
-      return RESTAURANTS_DATA;
-    }
+    return readCachedSpots() || RESTAURANTS_DATA;
   });
 
   const [savedIds, setSavedIds] = useState(() => {
@@ -247,13 +345,7 @@ export default function App() {
   const [pickedCoords, setPickedCoords] = useState(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [claimTargetResto, setClaimTargetResto] = useState(null);
-  const [hasCachedSpots] = useState(() => {
-    try {
-      return Boolean(localStorage.getItem('halalfinder_cached_spots'));
-    } catch {
-      return false;
-    }
-  });
+  const [hasCachedSpots] = useState(() => Boolean(readCachedSpots()));
   const [isSyncingSpots, setIsSyncingSpots] = useState(
     isSupabaseConfigured && !hasCachedSpots
   );
@@ -393,38 +485,42 @@ export default function App() {
         }
       }
 
-      const formatted = allRows.map((row) => ({
-        id: row.id,
-        user_id: row.user_id || null,
-        name: row.name,
-        country: row.country || 'Japan',
-        city: row.city || '',
-        area: row.area || '',
-        cuisine: {
-          en: row.cuisine_en || 'Halal Food',
-          id: row.cuisine_id || row.cuisine_en || 'Makanan Halal',
-        },
-        address: row.address || '',
-        localAddress: row.local_address,
-        lat: row.lat,
-        lng: row.lng,
-        halalStatus: row.halal_status || 'certified',
-        certifier: {
-          en: row.certifier || 'Halal',
-          id: row.certifier || 'Halal',
-        },
-        openingHours: row.opening_hours || '11:00 - 21:00 (Daily)',
-        hasPrayerRoom: row.has_prayer_room,
-        rating: Number(row.rating) || 5.0,
-        reviewCount: row.review_count || 1,
-      }));
+      const seenIds = new Map();
+      for (const row of allRows) {
+        if (!row?.id || seenIds.has(row.id)) continue;
+        seenIds.set(row.id, {
+          id: row.id,
+          user_id: row.user_id || null,
+          name: row.name,
+          country: row.country || 'Japan',
+          city: row.city || '',
+          area: row.area || '',
+          cuisine: {
+            en: row.cuisine_en || 'Halal Food',
+            id: row.cuisine_id || row.cuisine_en || 'Makanan Halal',
+          },
+          address: row.address || '',
+          localAddress: row.local_address,
+          lat: row.lat,
+          lng: row.lng,
+          halalStatus: row.halal_status || 'certified',
+          certifier: {
+            en: row.certifier || 'Halal',
+            id: row.certifier || 'Halal',
+          },
+          openingHours: row.opening_hours || '11:00 - 21:00 (Daily)',
+          hasPrayerRoom: row.has_prayer_room,
+          rating: Number(row.rating) || 5.0,
+          reviewCount: row.review_count || 1,
+        });
+      }
 
-      const merged = formatted.length > 0 ? formatted : RESTAURANTS_DATA;
-      setRestaurants(merged);
-      try {
-        localStorage.setItem('halalfinder_cached_spots', JSON.stringify(merged));
-      } catch {
-        // Abaikan
+      const finalMergedSpots = Array.from(seenIds.values());
+      if (finalMergedSpots.length > 0) {
+        setRestaurants(finalMergedSpots);
+        writeCachedSpots(finalMergedSpots);
+      } else if (!hasCachedSpots) {
+        setRestaurants(RESTAURANTS_DATA);
       }
     } catch (err) {
       console.warn('Failed to load restaurants from Supabase:', err);
@@ -1799,14 +1895,7 @@ export default function App() {
             if (newSpot) {
               setRestaurants((prev) => {
                 const updated = [newSpot, ...prev];
-                try {
-                  localStorage.setItem(
-                    'halalfinder_cached_spots',
-                    JSON.stringify(updated)
-                  );
-                } catch {
-                  // Abaikan
-                }
+                writeCachedSpots(updated);
                 return updated;
               });
               handleRestoSelect(newSpot);
