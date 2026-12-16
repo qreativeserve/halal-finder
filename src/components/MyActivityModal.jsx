@@ -13,6 +13,7 @@ import {
   Upload,
   Trash2,
   Award,
+  Camera,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
@@ -25,6 +26,7 @@ export default function MyActivityModal({
   lang,
   restaurants = [],
   onSelectSpot,
+  onAvatarUpdated,
 }) {
   const isId = lang === 'id';
   const [activeTab, setActiveTab] = useState('spots'); // 'spots' | 'reviews' | 'qr'
@@ -43,6 +45,9 @@ export default function MyActivityModal({
   const [savingProfile, setSavingProfile] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'success' | 'error', text: string }
   const fileInputRef = useRef(null);
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen || !currentUser || !isSupabaseConfigured) return;
@@ -90,6 +95,7 @@ export default function MyActivityModal({
               ? 'contributor'
               : 'user'
           );
+          setAvatarUrl(p.avatar_url || currentUser.user_metadata?.avatar_url || '');
           setTipQrUrl(p.tip_qr_url || '');
           setTipMethodLabel(p.tip_method_label || 'QRIS (Indonesia)');
           setTipLink(p.tip_link || '');
@@ -97,6 +103,7 @@ export default function MyActivityModal({
         } else {
           setApprovedCount(localApproved);
           setProfileRole(localApproved >= 1 ? 'contributor' : 'user');
+          setAvatarUrl(currentUser.user_metadata?.avatar_url || '');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -217,6 +224,93 @@ export default function MyActivityModal({
     }
   };
 
+  const handleAvatarUpload = async (e) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    if (!rawFile.type.startsWith('image/')) {
+      setStatusMsg({
+        type: 'error',
+        text: isId
+          ? 'File harus berupa gambar (JPG/PNG/WebP).'
+          : 'File must be an image.',
+      });
+      return;
+    }
+
+    if (rawFile.size > 15 * 1024 * 1024) {
+      setStatusMsg({
+        type: 'error',
+        text: isId
+          ? 'Ukuran file awal maksimal 15MB.'
+          : 'Max source file size is 15MB.',
+      });
+      return;
+    }
+
+    setUploadingAvatar(true);
+    setStatusMsg(null);
+    try {
+      const compressedFile = await compressImage(rawFile, {
+        maxDimension: 400,
+        targetMaxKB: 100,
+        initialQuality: 0.85,
+      });
+
+      const ext = compressedFile.name.split('.').pop() || 'jpg';
+      const filePath = `${currentUser.id}/avatar-${Date.now()}.${ext}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('contributor-qr')
+        .upload(filePath, compressedFile, {
+          contentType: compressedFile.type,
+          upsert: true,
+        });
+
+      if (uploadErr) throw uploadErr;
+
+      const { data: pubData } = supabase.storage
+        .from('contributor-qr')
+        .getPublicUrl(filePath);
+
+      const newUrl = pubData.publicUrl;
+
+      const { error: updateErr } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            id: currentUser.id,
+            full_name: displayName,
+            avatar_url: newUrl,
+          },
+          { onConflict: 'id' }
+        );
+
+      if (updateErr) throw updateErr;
+
+      setAvatarUrl(newUrl);
+      onAvatarUpdated?.(newUrl);
+      setStatusMsg({
+        type: 'success',
+        text: isId
+          ? 'Foto profil berhasil diperbarui!'
+          : 'Profile photo updated!',
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text:
+          err.message ||
+          (isId
+            ? 'Gagal mengunggah foto profil.'
+            : 'Failed to upload profile photo.'),
+      });
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
   const handleSaveTipSettings = async (e) => {
     e.preventDefault();
     setSavingProfile(true);
@@ -226,7 +320,7 @@ export default function MyActivityModal({
       const updates = {
         id: currentUser.id,
         full_name: displayName,
-        avatar_url: currentUser.user_metadata?.avatar_url || null,
+        avatar_url: avatarUrl || currentUser.user_metadata?.avatar_url || null,
         tip_qr_url: tipQrUrl.trim() || null,
         tip_method_label: tipMethodLabel.trim() || 'QRIS / E-Wallet',
         tip_link: tipLink.trim() || null,
@@ -269,17 +363,39 @@ export default function MyActivityModal({
         {/* Header Profil */}
         <div className="p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            {currentUser.user_metadata?.avatar_url ? (
-              <img
-                src={currentUser.user_metadata.avatar_url}
-                alt={displayName}
-                className="w-11 h-11 rounded-full object-cover border-2 border-white/80 shrink-0"
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={uploadingAvatar}
+              title={isId ? 'Ganti foto profil' : 'Change profile photo'}
+              className="relative group shrink-0 cursor-pointer rounded-full focus:outline-none disabled:opacity-70"
+            >
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={displayName}
+                  className="w-11 h-11 rounded-full object-cover border-2 border-white/80"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-full bg-white/20 border-2 border-white/70 flex items-center justify-center font-bold text-base uppercase">
+                  {displayName.charAt(0)}
+                </div>
+              )}
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white text-emerald-700 shadow-xs flex items-center justify-center border border-emerald-200 group-hover:scale-105 transition">
+                {uploadingAvatar ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Camera className="w-3 h-3" />
+                )}
+              </span>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarUpload}
+                className="hidden"
               />
-            ) : (
-              <div className="w-11 h-11 rounded-full bg-white/20 border-2 border-white/70 flex items-center justify-center font-bold text-base uppercase shrink-0">
-                {displayName.charAt(0)}
-              </div>
-            )}
+            </button>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h2 className="font-bold text-base truncate">{displayName}</h2>

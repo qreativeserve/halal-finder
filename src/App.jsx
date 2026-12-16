@@ -194,6 +194,7 @@ export default function App() {
   // State Autentikasi
   const [currentUser, setCurrentUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState('');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMyActivityOpen, setIsMyActivityOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
@@ -270,6 +271,7 @@ export default function App() {
       setCurrentUser(loggedInUser);
       if (!loggedInUser) {
         setIsAdmin(false);
+        setProfileAvatarUrl('');
       }
 
       if (loggedInUser && pendingActionRef.current) {
@@ -300,21 +302,23 @@ export default function App() {
     await supabase.auth.signOut();
     setCurrentUser(null);
     setIsAdmin(false);
+    setProfileAvatarUrl('');
   };
 
-  // Cek apakah akun yang login memiliki role 'admin' di tabel profiles
+  // Cek apakah akun yang login memiliki role 'admin' & avatar kustom di tabel profiles
   useEffect(() => {
     if (!isSupabaseConfigured || !currentUser) return;
 
     let isMounted = true;
     supabase
       .from('profiles')
-      .select('role')
+      .select('role, avatar_url')
       .eq('id', currentUser.id)
       .single()
       .then(({ data }) => {
         if (isMounted) {
           setIsAdmin(data?.role === 'admin');
+          setProfileAvatarUrl(data?.avatar_url || '');
         }
       });
 
@@ -880,9 +884,9 @@ export default function App() {
                     title={lang === 'id' ? 'Lihat Kontribusiku' : 'View My Activity'}
                     className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition cursor-pointer"
                   >
-                    {currentUser.user_metadata?.avatar_url ? (
+                    {(profileAvatarUrl || currentUser.user_metadata?.avatar_url) ? (
                       <img
-                        src={currentUser.user_metadata.avatar_url}
+                        src={profileAvatarUrl || currentUser.user_metadata?.avatar_url}
                         alt={userDisplayName}
                         className="w-4 h-4 rounded-full object-cover"
                       />
@@ -1789,6 +1793,7 @@ export default function App() {
         lang={lang}
         restaurants={restaurants}
         onSelectSpot={handleRestoSelect}
+        onAvatarUpdated={setProfileAvatarUrl}
       />
 
       {/* MODAL KARTU BAHASA LOKAL UNTUK PELAYAN */}
