@@ -6,6 +6,7 @@ export default function ContributorTipCard({ userId, lang }) {
   const isId = lang === 'id';
   const [contributor, setContributor] = useState(null);
   const [isTipOpen, setIsTipOpen] = useState(false);
+  const [activeMethodIdx, setActiveMethodIdx] = useState(0);
 
   useEffect(() => {
     if (!userId || !isSupabaseConfigured) return;
@@ -14,7 +15,7 @@ export default function ContributorTipCard({ userId, lang }) {
     supabase
       .from('profiles')
       .select(
-        'id, full_name, avatar_url, role, tip_qr_url, tip_method_label, tip_link, tip_message, approved_spots_count'
+        'id, full_name, avatar_url, role, tip_methods, tip_qr_url, tip_method_label, tip_link, tip_message, approved_spots_count'
       )
       .eq('id', userId)
       .maybeSingle()
@@ -22,9 +23,31 @@ export default function ContributorTipCard({ userId, lang }) {
         if (!active || !data) return;
         const isEligibleRole =
           data.role === 'contributor' || data.role === 'admin';
-        const hasTipDestination = Boolean(data.tip_qr_url || data.tip_link);
-        if (isEligibleRole && hasTipDestination) {
-          setContributor(data);
+
+        const rawMethods = Array.isArray(data.tip_methods)
+          ? data.tip_methods
+          : [];
+        const validMethods = rawMethods
+          .filter((m) => m && (m.link || m.qr_url))
+          .map((m, idx) => ({
+            id: m.id || `m-${idx}`,
+            label: m.label || 'Tip',
+            link: m.link || '',
+            qr_url: m.qr_url || '',
+          }));
+
+        if (validMethods.length === 0 && (data.tip_qr_url || data.tip_link)) {
+          validMethods.push({
+            id: 'legacy',
+            label: data.tip_method_label || 'QRIS / E-Wallet',
+            link: data.tip_link || '',
+            qr_url: data.tip_qr_url || '',
+          });
+        }
+
+        if (isEligibleRole && validMethods.length > 0) {
+          setContributor({ ...data, methods: validMethods });
+          setActiveMethodIdx(0);
         }
       });
 
@@ -35,10 +58,13 @@ export default function ContributorTipCard({ userId, lang }) {
 
   if (!contributor) return null;
 
+  const methods = contributor.methods || [];
+  const activeMethod = methods[activeMethodIdx] || methods[0] || {};
+
   const handleDownloadQr = async () => {
-    if (!contributor.tip_qr_url) return;
+    if (!activeMethod.qr_url) return;
     try {
-      const res = await fetch(contributor.tip_qr_url);
+      const res = await fetch(activeMethod.qr_url);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -49,7 +75,7 @@ export default function ContributorTipCard({ userId, lang }) {
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      window.open(contributor.tip_qr_url, '_blank', 'noopener,noreferrer');
+      window.open(activeMethod.qr_url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -101,10 +127,29 @@ export default function ContributorTipCard({ userId, lang }) {
             className="bg-white rounded-t-3xl sm:rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4 text-center pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
           >
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <QrCode className="w-3 h-3" />
-                {contributor.tip_method_label || 'QRIS / E-Wallet'}
-              </span>
+              {methods.length > 1 ? (
+                <div className="flex items-center justify-center gap-1.5 flex-wrap pb-1">
+                  {methods.map((method, idx) => (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setActiveMethodIdx(idx)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        idx === activeMethodIdx
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      {method.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <QrCode className="w-3 h-3" />
+                  {activeMethod.label || 'QRIS / E-Wallet'}
+                </span>
+              )}
               <h3 className="font-extrabold text-base text-slate-900 pt-1">
                 {isId
                   ? `Apresiasi untuk ${contributor.full_name}`
@@ -118,18 +163,20 @@ export default function ContributorTipCard({ userId, lang }) {
               </p>
             </div>
 
-            {contributor.tip_qr_url && (
+            {activeMethod.qr_url && (
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 inline-block">
                 <img
-                  src={contributor.tip_qr_url}
-                  alt="Tip QR Code"
+                  src={activeMethod.qr_url}
+                  alt={`${activeMethod.label || 'Tip'} QR Code`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
                 />
               </div>
             )}
 
             <div className="space-y-2">
-              {contributor.tip_qr_url && (
+              {activeMethod.qr_url && (
                 <button
                   type="button"
                   onClick={handleDownloadQr}
@@ -144,14 +191,18 @@ export default function ContributorTipCard({ userId, lang }) {
                 </button>
               )}
 
-              {contributor.tip_link && (
+              {activeMethod.link && (
                 <a
-                  href={contributor.tip_link}
+                  href={activeMethod.link}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                 >
-                  <span>{isId ? 'Buka Link Apresiasi' : 'Open Tip Link'}</span>
+                  <span>
+                    {isId
+                      ? `Buka ${activeMethod.label || 'Link Apresiasi'}`
+                      : `Open ${activeMethod.label || 'Tip Link'}`}
+                  </span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}

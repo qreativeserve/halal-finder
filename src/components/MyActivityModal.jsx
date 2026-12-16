@@ -16,10 +16,31 @@ import {
   Camera,
   ZoomIn,
   Pencil,
+  Plus,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
 import { compressImage } from '../utils/compressImage';
+
+const TIP_METHOD_PRESETS = [
+  'QRIS',
+  'Ko-fi',
+  'PayPal',
+  'PayNow',
+  'DuitNow',
+  'Saweria',
+];
+
+function createTipMethod(overrides = {}) {
+  return {
+    id:
+      overrides.id ||
+      `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    label: overrides.label ?? 'QRIS',
+    link: overrides.link ?? '',
+    qr_url: overrides.qr_url ?? '',
+  };
+}
 
 export default function MyActivityModal({
   isOpen,
@@ -40,14 +61,15 @@ export default function MyActivityModal({
   // State Profil & QR Tip
   const [profileRole, setProfileRole] = useState('user');
   const [approvedCount, setApprovedCount] = useState(0);
-  const [tipQrUrl, setTipQrUrl] = useState('');
-  const [tipMethodLabel, setTipMethodLabel] = useState('QRIS (Indonesia)');
-  const [tipLink, setTipLink] = useState('');
+  const [tipMethods, setTipMethods] = useState(() => [
+    createTipMethod({ label: 'QRIS (Indonesia)' }),
+  ]);
   const [tipMessage, setTipMessage] = useState('');
-  const [uploadingQr, setUploadingQr] = useState(false);
+  const [uploadingQrId, setUploadingQrId] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'success' | 'error', text: string }
   const fileInputRef = useRef(null);
+  const activeUploadMethodIdRef = useRef(null);
   const [avatarUrl, setAvatarUrl] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef(null);
@@ -126,9 +148,32 @@ export default function MyActivityModal({
               currentUser.email?.split('@')[0] ||
               'User'
           );
-          setTipQrUrl(p.tip_qr_url || '');
-          setTipMethodLabel(p.tip_method_label || 'QRIS (Indonesia)');
-          setTipLink(p.tip_link || '');
+          if (Array.isArray(p.tip_methods) && p.tip_methods.length > 0) {
+            setTipMethods(
+              p.tip_methods.slice(0, 3).map((m) =>
+                createTipMethod({
+                  id: m.id,
+                  label: m.label || 'Tip',
+                  link: m.link || '',
+                  qr_url: m.qr_url || '',
+                })
+              )
+            );
+          } else if (p.tip_link || p.tip_qr_url) {
+            setTipMethods([
+              createTipMethod({
+                label: p.tip_method_label || 'QRIS (Indonesia)',
+                link: p.tip_link || '',
+                qr_url: p.tip_qr_url || '',
+              }),
+            ]);
+          } else {
+            setTipMethods([
+              createTipMethod({
+                label: p.tip_method_label || 'QRIS (Indonesia)',
+              }),
+            ]);
+          }
           setTipMessage(p.tip_message || '');
         } else {
           setApprovedCount(localApproved);
@@ -188,7 +233,8 @@ export default function MyActivityModal({
 
   const handleQrUpload = async (e) => {
     const rawFile = e.target.files?.[0];
-    if (!rawFile) return;
+    const targetMethodId = activeUploadMethodIdRef.current || tipMethods[0]?.id;
+    if (!rawFile || !targetMethodId) return;
 
     if (!rawFile.type.startsWith('image/')) {
       setStatusMsg({
@@ -210,7 +256,7 @@ export default function MyActivityModal({
       return;
     }
 
-    setUploadingQr(true);
+    setUploadingQrId(targetMethodId);
     setStatusMsg(null);
     try {
       // Kompresi QR ke lebar maks 800px (~150-180 KB) agar tetap tajam saat di-scan
@@ -220,13 +266,12 @@ export default function MyActivityModal({
         initialQuality: 0.88,
       });
 
-      const ext = compressedFile.name.split('.').pop() || 'jpg';
-      const filePath = `${currentUser.id}/qr-${Date.now()}.${ext}`;
+      const filePath = `${currentUser.id}/qr-${targetMethodId}-${Date.now()}.jpg`;
 
       const { error: uploadErr } = await supabase.storage
         .from('contributor-qr')
         .upload(filePath, compressedFile, {
-          contentType: compressedFile.type,
+          contentType: compressedFile.type || 'image/jpeg',
           upsert: true,
         });
 
@@ -236,7 +281,11 @@ export default function MyActivityModal({
         .from('contributor-qr')
         .getPublicUrl(filePath);
 
-      setTipQrUrl(pubData.publicUrl);
+      setTipMethods((prev) =>
+        prev.map((m) =>
+          m.id === targetMethodId ? { ...m, qr_url: pubData.publicUrl } : m
+        )
+      );
       setStatusMsg({
         type: 'success',
         text: isId
@@ -255,9 +304,32 @@ export default function MyActivityModal({
           (isId ? 'Gagal mengunggah QR.' : 'Failed to upload QR.'),
       });
     } finally {
-      setUploadingQr(false);
+      setUploadingQrId(null);
+      activeUploadMethodIdRef.current = null;
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleUpdateMethod = (id, patch) => {
+    setTipMethods((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+    );
+  };
+
+  const handleAddMethod = () => {
+    if (tipMethods.length >= 3) return;
+    const usedLabels = new Set(
+      tipMethods.map((m) => m.label.trim().toLowerCase())
+    );
+    const nextPreset =
+      TIP_METHOD_PRESETS.find((p) => !usedLabels.has(p.toLowerCase())) ||
+      'PayPal';
+    setTipMethods((prev) => [...prev, createTipMethod({ label: nextPreset })]);
+  };
+
+  const handleRemoveMethod = (id) => {
+    if (tipMethods.length <= 1) return;
+    setTipMethods((prev) => prev.filter((m) => m.id !== id));
   };
 
   const clampCropOffset = (x, y, zoomVal, imgW, imgH) => {
@@ -602,13 +674,28 @@ export default function MyActivityModal({
     setStatusMsg(null);
 
     try {
+      const cleanedMethods = tipMethods
+        .slice(0, 3)
+        .map((m) => ({
+          id: m.id,
+          label: (m.label || '').trim() || 'Tip',
+          link: (m.link || '').trim(),
+          qr_url: (m.qr_url || '').trim(),
+        }))
+        .filter((m) => m.link || m.qr_url);
+
+      const primary = cleanedMethods[0] || {
+        label: (tipMethods[0]?.label || '').trim() || 'QRIS / E-Wallet',
+        link: '',
+        qr_url: '',
+      };
+
       const updates = {
         id: currentUser.id,
-        full_name: displayName,
-        avatar_url: avatarUrl || currentUser.user_metadata?.avatar_url || null,
-        tip_qr_url: tipQrUrl.trim() || null,
-        tip_method_label: tipMethodLabel.trim() || 'QRIS / E-Wallet',
-        tip_link: tipLink.trim() || null,
+        tip_methods: cleanedMethods,
+        tip_method_label: primary.label,
+        tip_qr_url: primary.qr_url || null,
+        tip_link: primary.link || null,
         tip_message: tipMessage.trim() || null,
       };
 
@@ -987,69 +1074,178 @@ export default function MyActivityModal({
                 </div>
               )}
 
-              {/* Upload Gambar QR */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  {isId
-                    ? 'Gambar QR Code (QRIS / PayNow / DuitNow / PayPay)'
-                    : 'Tip QR Code Image (QRIS / PayNow / DuitNow / PayPay)'}
-                </label>
+              {/* Daftar Multi-Metode Tip & QR (Maks 3) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700">
+                    {isId
+                      ? `Metode Tip & QR (${tipMethods.length}/3)`
+                      : `Tip & QR Methods (${tipMethods.length}/3)`}
+                  </span>
+                  {tipMethods.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={handleAddMethod}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isId ? 'Tambah Metode' : 'Add Method'}</span>
+                    </button>
+                  )}
+                </div>
 
-                {tipQrUrl ? (
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-3">
-                    <img
-                      src={tipQrUrl}
-                      alt="Contributor QR"
-                      className="w-20 h-20 rounded-lg object-contain bg-white border border-slate-200 p-1 shrink-0"
-                    />
-                    <div className="flex-1 min-w-0 space-y-2">
-                      <p className="text-[11px] text-slate-600">
-                        {isId
-                          ? 'QR siap dipindai pengunjung yang terbantu dengan infomu.'
-                          : 'QR ready to be scanned by grateful travelers.'}
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          {isId ? 'Ganti QR' : 'Replace'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTipQrUrl('')}
-                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                          title={isId ? 'Hapus QR' : 'Remove QR'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                {tipMethods.map((method, idx) => {
+                  const isUploadingThis = uploadingQrId === method.id;
+                  return (
+                    <div
+                      key={method.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wide">
+                          {isId ? `Metode #${idx + 1}` : `Method #${idx + 1}`}
+                        </span>
+                        {tipMethods.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMethod(method.id)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{isId ? 'Hapus' : 'Remove'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Preset Cepat & Input Label */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          {isId ? 'Nama / Label Metode' : 'Method Name / Label'}
+                        </label>
+                        <div className="flex flex-wrap gap-1">
+                          {TIP_METHOD_PRESETS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                handleUpdateMethod(method.id, { label: preset })
+                              }
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                method.label.toLowerCase() ===
+                                preset.toLowerCase()
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          value={method.label}
+                          onChange={(e) =>
+                            handleUpdateMethod(method.id, {
+                              label: e.target.value,
+                            })
+                          }
+                          placeholder="Contoh: Ko-fi, PayPal, QRIS, PayNow"
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      {/* Link Tip (Opsional) */}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          {isId ? 'Link Tip (Opsional)' : 'Tip Link (Optional)'}
+                        </label>
+                        <input
+                          type="url"
+                          value={method.link}
+                          onChange={(e) =>
+                            handleUpdateMethod(method.id, {
+                              link: e.target.value,
+                            })
+                          }
+                          placeholder="https://ko-fi.com/... atau https://paypal.me/..."
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      {/* Upload Gambar QR (Opsional) */}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          {isId
+                            ? 'Gambar QR (Opsional)'
+                            : 'QR Image (Optional)'}
+                        </label>
+                        {method.qr_url ? (
+                          <div className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center gap-3">
+                            <img
+                              src={method.qr_url}
+                              alt={`${method.label} QR`}
+                              className="w-16 h-16 rounded-lg object-contain bg-white border border-slate-100 p-0.5 shrink-0"
+                            />
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                disabled={Boolean(uploadingQrId)}
+                                onClick={() => {
+                                  activeUploadMethodIdRef.current = method.id;
+                                  fileInputRef.current?.click();
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-60"
+                              >
+                                {isUploadingThis
+                                  ? isId
+                                    ? 'Mengunggah...'
+                                    : 'Uploading...'
+                                  : isId
+                                  ? 'Ganti QR'
+                                  : 'Replace'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateMethod(method.id, { qr_url: '' })
+                                }
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                title={isId ? 'Hapus QR' : 'Remove QR'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(uploadingQrId)}
+                            onClick={() => {
+                              activeUploadMethodIdRef.current = method.id;
+                              fileInputRef.current?.click();
+                            }}
+                            className="w-full py-3 px-3 rounded-lg border border-dashed border-slate-300 hover:border-emerald-500 bg-white hover:bg-emerald-50/40 flex items-center justify-center gap-2 text-slate-600 transition cursor-pointer disabled:opacity-60"
+                          >
+                            {isUploadingThis ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                            ) : (
+                              <Upload className="w-4 h-4 text-emerald-600" />
+                            )}
+                            <span className="text-xs font-bold text-slate-700">
+                              {isUploadingThis
+                                ? isId
+                                  ? 'Mengunggah gambar QR...'
+                                  : 'Uploading QR image...'
+                                : isId
+                                ? 'Unggah Gambar QR (JPG / PNG)'
+                                : 'Upload QR Image (JPG / PNG)'}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={uploadingQr}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-5 px-4 rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-slate-600 transition cursor-pointer"
-                  >
-                    {uploadingQr ? (
-                      <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
-                    ) : (
-                      <Upload className="w-5 h-5 text-emerald-600" />
-                    )}
-                    <span className="text-xs font-bold text-slate-700">
-                      {uploadingQr
-                        ? isId
-                          ? 'Mengunggah gambar QR...'
-                          : 'Uploading QR image...'
-                        : isId
-                        ? 'Unggah Gambar QR (JPG / PNG, maks 2MB)'
-                        : 'Upload QR Image (JPG / PNG, max 2MB)'}
-                    </span>
-                  </button>
-                )}
+                  );
+                })}
 
                 <input
                   ref={fileInputRef}
@@ -1057,36 +1253,6 @@ export default function MyActivityModal({
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleQrUpload}
                   className="hidden"
-                />
-              </div>
-
-              {/* Label Metode Pembayaran */}
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-700">
-                  {isId ? 'Label Metode Pembayaran' : 'Payment Method Label'}
-                </label>
-                <input
-                  type="text"
-                  value={tipMethodLabel}
-                  onChange={(e) => setTipMethodLabel(e.target.value)}
-                  placeholder="Contoh: QRIS (Indonesia) / DuitNow / PayNow"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              {/* Link Tip Alternatif */}
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-700">
-                  {isId
-                    ? 'Link Apresiasi Alternatif (Opsional)'
-                    : 'Alternative Tip Link (Optional)'}
-                </label>
-                <input
-                  type="url"
-                  value={tipLink}
-                  onChange={(e) => setTipLink(e.target.value)}
-                  placeholder="https://saweria.co/... atau https://ko-fi.com/..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -1112,7 +1278,7 @@ export default function MyActivityModal({
 
               <button
                 type="submit"
-                disabled={savingProfile || uploadingQr}
+                disabled={savingProfile || Boolean(uploadingQrId)}
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition cursor-pointer"
               >
                 {savingProfile
