@@ -53,6 +53,7 @@ import FilterSelect from './components/FilterSelect';
 import ContributorTipCard from './components/ContributorTipCard';
 import DietaryCardModal from './components/DietaryCardModal';
 import LeaderboardModal from './components/LeaderboardModal';
+import PrayerAndMosqueSection from './components/PrayerAndMosqueSection';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
   readSpotsFromIDB,
@@ -1953,6 +1954,16 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* Jadwal Sholat & Masjid Terdekat */}
+            <PrayerAndMosqueSection
+              key={`prayer-${detailModalResto.id}`}
+              lat={detailModalResto.lat}
+              lng={detailModalResto.lng}
+              city={detailModalResto.city}
+              country={detailModalResto.country}
+              lang={lang}
+            />
 
             {/* Bagian Ulasan Komunitas */}
             <CommunityReviews
