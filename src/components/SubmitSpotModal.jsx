@@ -178,6 +178,8 @@ export default function SubmitSpotModal({
     lng: initialCoords ? initialCoords.lng.toFixed(6) : '139.691700',
     openingHours: '11:00 - 21:30',
     hasPrayerRoom: false,
+    isAlcoholFree: false,
+    isVegFriendly: false,
   });
 
   // Reverse Geocoding saat pin peta diklik atau digeser
@@ -351,8 +353,25 @@ export default function SubmitSpotModal({
 
       const finalCuisineEn = form.cuisineEn.trim() || form.cuisineId.trim();
       const finalCuisineId = form.cuisineId.trim() || form.cuisineEn.trim();
-      const finalNoteEn = form.noteEn.trim() || form.noteId.trim();
-      const finalNoteId = form.noteId.trim() || form.noteEn.trim();
+      const extraEn = [];
+      const extraId = [];
+      if (form.isAlcoholFree) {
+        extraEn.push('Alcohol-Free');
+        extraId.push('Bebas Alkohol');
+      }
+      if (form.isVegFriendly) {
+        extraEn.push('Vegetarian / Vegan Options');
+        extraId.push('Pilihan Vegetarian / Vegan');
+      }
+
+      const baseNoteEn = form.noteEn.trim() || form.noteId.trim();
+      const baseNoteId = form.noteId.trim() || form.noteEn.trim();
+      const finalNoteEn = extraEn.length
+        ? `${baseNoteEn} (${extraEn.join(', ')})`
+        : baseNoteEn;
+      const finalNoteId = extraId.length
+        ? `${baseNoteId} (${extraId.join(', ')})`
+        : baseNoteId;
 
       const dbPayload = {
         user_id: currentUser?.id || null,
@@ -803,18 +822,48 @@ export default function SubmitSpotModal({
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                name="hasPrayerRoom"
-                checked={form.hasPrayerRoom}
-                onChange={handleChange}
-                className="rounded text-emerald-600 focus:ring-emerald-500"
-              />
-              <span className="font-medium text-slate-700">
-                {t.prayerRoomCheck}
-              </span>
-            </label>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="hasPrayerRoom"
+                  checked={form.hasPrayerRoom}
+                  onChange={handleChange}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="font-medium text-slate-700">
+                  {t.prayerRoomCheck}
+                </span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="isAlcoholFree"
+                  checked={form.isAlcoholFree}
+                  onChange={handleChange}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="font-medium text-slate-700">
+                  {lang === 'id' ? 'Bebas Alkohol' : 'Alcohol-Free'}
+                </span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="isVegFriendly"
+                  checked={form.isVegFriendly}
+                  onChange={handleChange}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="font-medium text-slate-700">
+                  {lang === 'id'
+                    ? 'Pilihan Vegetarian / Vegan'
+                    : 'Vegetarian / Vegan Options'}
+                </span>
+              </label>
+            </div>
           </div>
 
           {/* Verifikasi Kehalalan */}
