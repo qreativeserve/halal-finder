@@ -22,8 +22,13 @@ export default function AdminModerationModal({
   isOpen,
   onClose,
   lang,
+  currentUser,
   onDataChanged,
+  onFocusSpot,
+  onSpotUpdated,
+  onSpotDeleted,
 }) {
+  const isId = lang === 'id';
   const t = UI_TEXT[lang];
 
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -31,11 +36,14 @@ export default function AdminModerationModal({
   const [pinError, setPinError] = useState(false);
 
   const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'published' | 'reports'
+  const [reportFilter, setReportFilter] = useState('pending'); // 'pending' | 'resolved' | 'dismissed'
   const [rows, setRows] = useState([]);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [pendingReportDelete, setPendingReportDelete] = useState(null);
+  const [quickEditReport, setQuickEditReport] = useState(null);
 
   // State inline edit promo & status kehalalan
   const [editingId, setEditingId] = useState(null);
@@ -143,18 +151,139 @@ export default function AdminModerationModal({
     setActionLoadingId(null);
   };
 
-  const handleResolveReport = async (id) => {
-    if (!isSupabaseConfigured) return;
-    setActionLoadingId(id);
+  const markReportStatus = async (reportId, nextStatus) => {
+    const reviewedAt = new Date().toISOString();
+    const reviewedBy = currentUser?.id || null;
     const { error } = await supabase
       .from('spot_reports')
-      .update({ status: 'resolved' })
-      .eq('id', id);
+      .update({
+        status: nextStatus,
+        reviewed_by: reviewedBy,
+        reviewed_at: reviewedAt,
+      })
+      .eq('id', reportId);
 
     if (!error) {
       setReports((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, status: 'resolved' } : item))
+        prev.map((item) =>
+          item.id === reportId
+            ? {
+                ...item,
+                status: nextStatus,
+                reviewed_by: reviewedBy,
+                reviewed_at: reviewedAt,
+              }
+            : item
+        )
       );
+    }
+    return !error;
+  };
+
+  const handleDismissReport = async (id) => {
+    if (!isSupabaseConfigured) return;
+    setActionLoadingId(id);
+    await markReportStatus(id, 'dismissed');
+    setActionLoadingId(null);
+  };
+
+  const handleApproveAndApplyReport = async (rep, spotRow) => {
+    if (!isSupabaseConfigured) return;
+
+    const isDeleteAction =
+      rep.report_type === 'permanently_closed' ||
+      rep.report_type === 'duplicate' ||
+      (rep.report_type === 'halal_status_changed' &&
+        rep.suggested_value === 'not_halal');
+
+    if (isDeleteAction) {
+      setPendingReportDelete({ rep, spotRow });
+      return;
+    }
+
+    if (
+      rep.report_type === 'halal_status_changed' &&
+      HALAL_STATUS_CONFIG[rep.suggested_value]
+    ) {
+      setActionLoadingId(rep.id);
+      const { error } = await supabase
+        .from('restaurants')
+        .update({ halal_status: rep.suggested_value })
+        .eq('id', rep.restaurant_id);
+
+      if (!error) {
+        setRows((prev) =>
+          prev.map((item) =>
+            String(item.id) === String(rep.restaurant_id)
+              ? { ...item, halal_status: rep.suggested_value }
+              : item
+          )
+        );
+        onSpotUpdated?.(rep.restaurant_id, {
+          halalStatus: rep.suggested_value,
+        });
+        await markReportStatus(rep.id, 'resolved');
+      }
+      setActionLoadingId(null);
+      return;
+    }
+
+    // wrong_info / wrong_location / other / claim -> buka quick edit jika ada spotRow
+    if (
+      (rep.report_type === 'wrong_info' ||
+        rep.report_type === 'wrong_location') &&
+      spotRow
+    ) {
+      setQuickEditReport({
+        reportId: rep.id,
+        restaurantId: rep.restaurant_id,
+        opening_hours: spotRow.opening_hours || '11:00 - 21:00',
+        address: spotRow.address || '',
+        lat: spotRow.lat ?? '',
+        lng: spotRow.lng ?? '',
+      });
+      return;
+    }
+
+    setActionLoadingId(rep.id);
+    await markReportStatus(rep.id, 'resolved');
+    setActionLoadingId(null);
+  };
+
+  const handleSaveQuickEditReport = async () => {
+    if (!quickEditReport || !isSupabaseConfigured) return;
+    setActionLoadingId(quickEditReport.reportId);
+
+    const parsedLat = Number(quickEditReport.lat);
+    const parsedLng = Number(quickEditReport.lng);
+    const payload = {
+      opening_hours: quickEditReport.opening_hours.trim(),
+      address: quickEditReport.address.trim(),
+      ...(Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
+        ? { lat: parsedLat, lng: parsedLng }
+        : {}),
+    };
+
+    const { error } = await supabase
+      .from('restaurants')
+      .update(payload)
+      .eq('id', quickEditReport.restaurantId);
+
+    if (!error) {
+      setRows((prev) =>
+        prev.map((item) =>
+          String(item.id) === String(quickEditReport.restaurantId)
+            ? { ...item, ...payload }
+            : item
+        )
+      );
+      onSpotUpdated?.(quickEditReport.restaurantId, {
+        openingHours: payload.opening_hours,
+        address: payload.address,
+        ...(payload.lat != null ? { lat: payload.lat, lng: payload.lng } : {}),
+      });
+      await markReportStatus(quickEditReport.reportId, 'resolved');
+      setQuickEditReport(null);
     }
     setActionLoadingId(null);
   };
@@ -318,9 +447,13 @@ export default function AdminModerationModal({
                     : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <span>Reports</span>
-                <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px]">
-                  {reports.filter((r) => r.status === 'open').length}
+                <span>{isId ? 'Laporan' : 'Reports'}</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                  {
+                    reports.filter(
+                      (r) => r.status === 'pending' || r.status === 'open'
+                    ).length
+                  }
                 </span>
               </button>
             </div>
@@ -336,72 +469,330 @@ export default function AdminModerationModal({
                   <Loader2 className="w-6 h-6 animate-spin" />
                 </div>
               ) : activeTab === 'reports' ? (
-                reports.length === 0 ? (
-                  <p className="text-center text-slate-500 py-10 bg-slate-50 rounded-xl border border-slate-200">
-                    {t.noReportsYet}
-                  </p>
-                ) : (
-                  reports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className="p-4 rounded-xl border border-slate-200 bg-white space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              rep.report_type === 'claim'
-                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                (() => {
+                  const filteredReports = reports.filter((r) => {
+                    if (reportFilter === 'pending') {
+                      return r.status === 'pending' || r.status === 'open';
+                    }
+                    return r.status === reportFilter;
+                  });
+
+                  const getCategoryLabel = (type) => {
+                    const labels = {
+                      permanently_closed: isId
+                        ? 'Tutup Permanen'
+                        : 'Permanently Closed',
+                      halal_status_changed: isId
+                        ? 'Status Halal Berubah'
+                        : 'Halal Status Changed',
+                      wrong_info: isId ? 'Info Salah' : 'Wrong Info',
+                      wrong_location: isId
+                        ? 'Lokasi Meleset'
+                        : 'Wrong Location',
+                      duplicate: isId ? 'Duplikat' : 'Duplicate',
+                      claim: isId ? 'Klaim Usaha' : 'Merchant Claim',
+                      other: isId ? 'Lainnya' : 'Other',
+                    };
+                    return labels[type] || type || 'Report';
+                  };
+
+                  return (
+                    <div className="space-y-3">
+                      {/* Filter Status Laporan */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[
+                          {
+                            id: 'pending',
+                            label: isId ? 'Menunggu' : 'Pending',
+                          },
+                          {
+                            id: 'resolved',
+                            label: isId ? 'Selesai' : 'Resolved',
+                          },
+                          {
+                            id: 'dismissed',
+                            label: isId ? 'Ditolak' : 'Dismissed',
+                          },
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setReportFilter(f.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                              reportFilter === f.id
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                             }`}
                           >
-                            {rep.report_type === 'claim'
-                              ? 'Merchant Claim'
-                              : 'Update Report'}
-                          </span>
-                          <span className="font-bold text-sm text-slate-900">
-                            {rep.restaurant_name}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          {rep.status === 'open' ? (
-                            <button
-                              disabled={actionLoadingId === rep.id}
-                              onClick={() => handleResolveReport(rep.id)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-                            >
-                              {t.markResolvedBtn}
-                            </button>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">
-                              {t.resolvedBadge}
-                            </span>
-                          )}
-                          <button
-                            disabled={actionLoadingId === rep.id}
-                            onClick={() => handleDeleteReport(rep.id)}
-                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {f.label}
                           </button>
-                        </div>
+                        ))}
                       </div>
 
-                      <p className="text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                        {rep.message}
-                      </p>
+                      {filteredReports.length === 0 ? (
+                        <p className="text-center text-slate-500 py-10 bg-slate-50 rounded-xl border border-slate-200">
+                          {t.noReportsYet}
+                        </p>
+                      ) : (
+                        filteredReports.map((rep) => {
+                          const spotRow = rows.find(
+                            (s) => String(s.id) === String(rep.restaurant_id)
+                          );
+                          const isPendingRep =
+                            rep.status === 'pending' || rep.status === 'open';
+                          const isBusyRep = actionLoadingId === rep.id;
+                          const cityCountry = [
+                            rep.spot_city || spotRow?.city,
+                            rep.spot_country || spotRow?.country,
+                          ]
+                            .filter(Boolean)
+                            .join(', ');
 
-                      <p className="text-[11px] text-slate-500">
-                        From:{' '}
-                        <strong className="text-slate-700">
-                          {rep.contact_name}
-                        </strong>{' '}
-                        ({rep.contact_info})
-                      </p>
+                          const currentValueSummary =
+                            rep.report_type === 'halal_status_changed'
+                              ? HALAL_STATUS_CONFIG[spotRow?.halal_status]
+                                  ?.label[lang] || spotRow?.halal_status
+                              : rep.report_type === 'wrong_info'
+                              ? [spotRow?.opening_hours, spotRow?.address]
+                                  .filter(Boolean)
+                                  .join(' • ')
+                              : rep.report_type === 'wrong_location' &&
+                                spotRow?.lat != null
+                              ? `${spotRow.lat}, ${spotRow.lng}`
+                              : null;
+
+                          return (
+                            <div
+                              key={rep.id}
+                              className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="space-y-0.5 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                                        rep.report_type === 'claim'
+                                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                                      }`}
+                                    >
+                                      {getCategoryLabel(rep.report_type)}
+                                    </span>
+                                    <span className="font-bold text-sm text-slate-900">
+                                      {rep.restaurant_name}
+                                    </span>
+                                  </div>
+                                  {cityCountry && (
+                                    <p className="text-[11px] text-slate-500">
+                                      {cityCountry}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {onFocusSpot && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onClose();
+                                        onFocusSpot(
+                                          spotRow || {
+                                            id: rep.restaurant_id,
+                                            name: rep.restaurant_name,
+                                            city: rep.spot_city || '',
+                                            country: rep.spot_country || '',
+                                          }
+                                        );
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      title={
+                                        isId ? 'Fokus di Peta' : 'Focus on Map'
+                                      }
+                                    >
+                                      <MapPin className="w-3 h-3" />
+                                      <span>{isId ? 'Peta' : 'Map'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRep}
+                                    onClick={() => handleDeleteReport(rep.id)}
+                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {(currentValueSummary || rep.suggested_value) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px]">
+                                  {currentValueSummary && (
+                                    <div>
+                                      <span className="block text-[10px] font-bold text-slate-400 uppercase">
+                                        {isId ? 'Nilai Saat Ini' : 'Current'}
+                                      </span>
+                                      <span className="text-slate-700 font-medium">
+                                        {currentValueSummary}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {rep.suggested_value && (
+                                    <div>
+                                      <span className="block text-[10px] font-bold text-emerald-600 uppercase">
+                                        {isId ? 'Usulan' : 'Suggested'}
+                                      </span>
+                                      <span className="text-emerald-800 font-bold">
+                                        {HALAL_STATUS_CONFIG[
+                                          rep.suggested_value
+                                        ]?.label[lang] || rep.suggested_value}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {rep.message && (
+                                <p className="text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                                  {rep.message}
+                                </p>
+                              )}
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <p className="text-[11px] text-slate-500">
+                                  {isId ? 'Pelapor:' : 'From:'}{' '}
+                                  <strong className="text-slate-700">
+                                    {rep.contact_name}
+                                  </strong>{' '}
+                                  ({rep.contact_info})
+                                </p>
+
+                                {isPendingRep ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isBusyRep}
+                                      onClick={() =>
+                                        handleApproveAndApplyReport(
+                                          rep,
+                                          spotRow
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {isId
+                                        ? 'Approve & Terapkan'
+                                        : 'Approve & Apply'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusyRep}
+                                      onClick={() =>
+                                        handleDismissReport(rep.id)
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {isId ? 'Tolak' : 'Dismiss'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span
+                                    className={`px-2.5 py-1 rounded-lg font-semibold ${
+                                      rep.status === 'resolved'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    {rep.status === 'resolved'
+                                      ? isId
+                                        ? 'Selesai'
+                                        : 'Resolved'
+                                      : isId
+                                      ? 'Ditolak'
+                                      : 'Dismissed'}
+                                  </span>
+                                )}
+                              </div>
+
+                              {quickEditReport?.reportId === rep.id && (
+                                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <input
+                                      type="text"
+                                      value={quickEditReport.opening_hours}
+                                      onChange={(e) =>
+                                        setQuickEditReport({
+                                          ...quickEditReport,
+                                          opening_hours: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Opening hours"
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={quickEditReport.address}
+                                      onChange={(e) =>
+                                        setQuickEditReport({
+                                          ...quickEditReport,
+                                          address: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Address"
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
+                                    />
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                      type="text"
+                                      value={quickEditReport.lat}
+                                      onChange={(e) =>
+                                        setQuickEditReport({
+                                          ...quickEditReport,
+                                          lat: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Lat"
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={quickEditReport.lng}
+                                      onChange={(e) =>
+                                        setQuickEditReport({
+                                          ...quickEditReport,
+                                          lng: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Lng"
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300"
+                                    />
+                                  </div>
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setQuickEditReport(null)}
+                                      className="px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 cursor-pointer"
+                                    >
+                                      {isId ? 'Batal' : 'Cancel'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusyRep}
+                                      onClick={handleSaveQuickEditReport}
+                                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                                    >
+                                      {isId ? 'Simpan & Selesai' : 'Save & Resolve'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
-                  ))
-                )
+                  );
+                })()
               ) : displayedRows.length === 0 ? (
                 <p className="text-center text-slate-500 py-10 bg-slate-50 rounded-xl border border-slate-200">
                   {t.noPendingSpots}
@@ -625,6 +1016,43 @@ export default function AdminModerationModal({
             await handleDelete(deleteTarget.id);
             setDeleteTarget(null);
           }
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingReportDelete)}
+        title={
+          isId
+            ? 'Hapus Spot & Selesaikan Laporan?'
+            : 'Delete Spot & Resolve Report?'
+        }
+        message={
+          isId
+            ? `Spot "${pendingReportDelete?.rep?.restaurant_name}" akan dihapus permanen dari peta dan laporan ditandai selesai.`
+            : `"${pendingReportDelete?.rep?.restaurant_name}" will be permanently removed from the map and this report marked resolved.`
+        }
+        confirmText={isId ? 'Ya, Hapus Spot' : 'Delete Spot'}
+        cancelText={isId ? 'Batal' : 'Cancel'}
+        onCancel={() => setPendingReportDelete(null)}
+        onConfirm={async () => {
+          if (!pendingReportDelete) return;
+          const { rep } = pendingReportDelete;
+          setActionLoadingId(rep.id);
+          const { error } = await supabase
+            .from('restaurants')
+            .delete()
+            .eq('id', rep.restaurant_id);
+          if (!error) {
+            setRows((prev) =>
+              prev.filter(
+                (item) => String(item.id) !== String(rep.restaurant_id)
+              )
+            );
+            onSpotDeleted?.(rep.restaurant_id);
+            await markReportStatus(rep.id, 'resolved');
+          }
+          setActionLoadingId(null);
+          setPendingReportDelete(null);
         }}
       />
     </div>

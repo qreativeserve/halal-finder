@@ -56,6 +56,7 @@ import ContributorTipCard from './components/ContributorTipCard';
 import DietaryCardModal from './components/DietaryCardModal';
 import LeaderboardModal from './components/LeaderboardModal';
 import PrayerAndMosqueSection from './components/PrayerAndMosqueSection';
+import SpotVerificationBar from './components/SpotVerificationBar';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
   getOpenStatus,
@@ -2220,6 +2221,23 @@ export default function App() {
               </div>
             </div>
 
+            {/* Verifikasi Komunitas 1-Klik & Pelaporan */}
+            <SpotVerificationBar
+              key={`verify-${detailModalResto.id}`}
+              spot={detailModalResto}
+              currentUser={currentUser}
+              lang={lang}
+              onRequireAuth={(msg) => requireAuth(() => {}, msg)}
+              onOpenReport={(spot) =>
+                requireAuth(
+                  () => setClaimTargetResto(spot),
+                  lang === 'id'
+                    ? 'Masuk sebentar untuk mengirim laporan atau memperbarui info tempat ini.'
+                    : 'Sign in briefly to report an issue or update this spot.'
+                )
+              }
+            />
+
             {/* Jadwal Sholat & Masjid Terdekat */}
             <PrayerAndMosqueSection
               key={`prayer-${detailModalResto.id}`}
@@ -2324,7 +2342,30 @@ export default function App() {
         isOpen={isAdminModalOpen}
         onClose={() => setIsAdminModalOpen(false)}
         lang={lang}
+        currentUser={currentUser}
         onDataChanged={loadFromSupabase}
+        onFocusSpot={handleFocusSpotFromActivity}
+        onSpotUpdated={(spotId, patch) => {
+          setRestaurants((prev) => {
+            const next = prev.map((r) =>
+              String(r.id) === String(spotId) ? { ...r, ...patch } : r
+            );
+            writeSpotsToIDB(next);
+            return next;
+          });
+        }}
+        onSpotDeleted={(spotId) => {
+          setRestaurants((prev) => {
+            const next = prev.filter((r) => String(r.id) !== String(spotId));
+            setLastSpotCount(next.length);
+            writeSpotsToIDB(next);
+            return next;
+          });
+          if (String(activeResto?.id) === String(spotId)) setActiveResto(null);
+          if (String(detailModalResto?.id) === String(spotId)) {
+            setDetailModalResto(null);
+          }
+        }}
       />
 
       {/* MODAL KLAIM USAHA & LAPORAN PERUBAHAN */}
