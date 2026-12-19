@@ -1,11 +1,8 @@
-import { useState } from 'react';
 import {
   ArrowLeft,
   ShieldCheck,
   FileText,
   Trash2,
-  Mail,
-  ExternalLink,
   AlertTriangle,
 } from 'lucide-react';
 
@@ -23,27 +20,6 @@ export default function LegalPages({
       : normalizedPath === '/delete-account'
       ? 'delete-account'
       : 'privacy';
-
-  const [accountEmail, setAccountEmail] = useState('');
-  const [deleteReason, setDeleteReason] = useState('');
-
-  const buildMailtoUrl = () => {
-    const subject = encodeURIComponent(
-      isId
-        ? 'Permintaan Hapus Akun Halal Finder'
-        : 'Halal Finder Account Deletion Request'
-    );
-    const body = encodeURIComponent(
-      isId
-        ? `Halo Tim Halal Finder,\n\nSaya ingin mengajukan penghapusan permanen akun Halal Finder saya.\n\nEmail Akun: ${
-            accountEmail.trim() || '(isi email akun Anda)'
-          }\nCatatan: ${deleteReason.trim() || '-'}\n\nTerima kasih.`
-        : `Hello Halal Finder Team,\n\nI would like to request the permanent deletion of my Halal Finder account.\n\nAccount Email: ${
-            accountEmail.trim() || '(enter your account email)'
-          }\nNotes: ${deleteReason.trim() || '-'}\n\nThank you.`
-    );
-    return `mailto:diyaulhaqandika@gmail.com?subject=${subject}&body=${body}`;
-  };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
@@ -197,8 +173,8 @@ export default function LegalPages({
                 </h2>
                 <p className="text-xs sm:text-sm">
                   {isId
-                    ? 'Anda dapat menghapus akun dan data pribadi Anda kapan saja langsung dari dalam aplikasi (Profil → Tip QR → Hapus Akun), melalui halaman web '
-                    : 'You can delete your account and personal data anytime directly inside the app (Profile → Tip QR → Delete Account), via '}
+                    ? 'Anda dapat menghapus akun dan data pribadi Anda kapan saja langsung dari dalam aplikasi (Profil → Tip QR → Hapus Akun) atau melalui halaman '
+                    : 'You can delete your account and personal data anytime directly inside the app (Profile → Tip QR → Delete Account) or via '}
                   <button
                     type="button"
                     onClick={() => onNavigate?.('/delete-account')}
@@ -206,13 +182,6 @@ export default function LegalPages({
                   >
                     /delete-account
                   </button>
-                  {isId ? ', atau dengan menghubungi kami di ' : ', or by emailing '}
-                  <a
-                    href="mailto:diyaulhaqandika@gmail.com"
-                    className="text-emerald-700 font-bold underline"
-                  >
-                    diyaulhaqandika@gmail.com
-                  </a>
                   .
                 </p>
               </section>
@@ -284,9 +253,7 @@ export default function LegalPages({
                     : 'Account Deletion — Halal Finder'}
                 </h1>
                 <p className="text-xs text-slate-500">
-                  {isId
-                    ? 'Kontak Developer: diyaulhaqandika@gmail.com'
-                    : 'Developer Contact: diyaulhaqandika@gmail.com'}
+                  https://halal-finder-rust.vercel.app
                 </p>
               </div>
 
@@ -338,47 +305,6 @@ export default function LegalPages({
                 </p>
               </section>
 
-              <section className="space-y-3 pt-1">
-                <h2 className="text-base font-bold text-slate-900">
-                  {isId
-                    ? 'Tidak Bisa Login? Ajukan via Email'
-                    : 'Cannot Sign In? Request Deletion via Email'}
-                </h2>
-                <div className="space-y-2.5 text-xs">
-                  <input
-                    type="email"
-                    value={accountEmail}
-                    onChange={(e) => setAccountEmail(e.target.value)}
-                    placeholder={
-                      isId
-                        ? 'Email akun yang ingin dihapus (contoh: nama@gmail.com)'
-                        : 'Account email to delete (e.g. name@gmail.com)'
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-emerald-500 outline-none"
-                  />
-                  <textarea
-                    rows={2}
-                    value={deleteReason}
-                    onChange={(e) => setDeleteReason(e.target.value)}
-                    placeholder={
-                      isId ? 'Catatan tambahan (opsional)' : 'Additional notes (optional)'
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-emerald-500 outline-none resize-none"
-                  />
-                  <a
-                    href={buildMailtoUrl()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center justify-center gap-2 transition"
-                  >
-                    <Mail className="w-4 h-4" />
-                    <span>
-                      {isId
-                        ? 'Kirim Permintaan Hapus ke diyaulhaqandika@gmail.com'
-                        : 'Send Deletion Request to diyaulhaqandika@gmail.com'}
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-              </section>
             </>
           )}
         </article>

@@ -1721,24 +1721,8 @@ export default function MyActivityModal({
             </p>
 
             {deleteError && (
-              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-1.5">
-                <p>{deleteError}</p>
-                <a
-                  href={`mailto:diyaulhaqandika@gmail.com?subject=${encodeURIComponent(
-                    isId
-                      ? 'Permintaan Hapus Akun Halal Finder'
-                      : 'Halal Finder Account Deletion Request'
-                  )}&body=${encodeURIComponent(
-                    `Account email: ${currentUser?.email || ''}`
-                  )}`}
-                  className="inline-flex items-center gap-1 font-bold underline text-rose-800"
-                >
-                  <span>
-                    {isId
-                      ? 'Ajukan hapus manual ke diyaulhaqandika@gmail.com ↗'
-                      : 'Request manual deletion via diyaulhaqandika@gmail.com ↗'}
-                  </span>
-                </a>
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {deleteError}
               </div>
             )}
 
