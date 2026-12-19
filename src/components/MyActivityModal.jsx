@@ -18,6 +18,7 @@ import {
   Pencil,
   Plus,
   Bookmark,
+  AlertTriangle,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { HALAL_STATUS_CONFIG } from '../data/restaurants';
@@ -55,6 +56,7 @@ export default function MyActivityModal({
   onFocusSpot,
   onAvatarUpdated,
   onProfileUpdated,
+  onAccountDeleted,
 }) {
   const isId = lang === 'id';
   const [activeTab, setActiveTab] = useState('spots'); // 'spots' | 'reviews' | 'qr'
@@ -81,6 +83,10 @@ export default function MyActivityModal({
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editNameInput, setEditNameInput] = useState('');
   const [savingName, setSavingName] = useState(false);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // State Crop Foto Profil (1:1 bulat)
   const PREVIEW_SIZE = 240;
@@ -683,6 +689,48 @@ export default function MyActivityModal({
     }
   };
 
+  const requiredConfirmWord = isId ? 'HAPUS' : 'DELETE';
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    if (
+      !isSupabaseConfigured ||
+      deletingAccount ||
+      deleteConfirmText.trim().toUpperCase() !== requiredConfirmWord
+    ) {
+      return;
+    }
+
+    setDeletingAccount(true);
+    setDeleteError('');
+    try {
+      const { data, error } = await supabase.functions.invoke('delete-account');
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      try {
+        localStorage.removeItem(`halalfinder_saved_${currentUser.id}`);
+      } catch {
+        // Abaikan
+      }
+
+      await supabase.auth.signOut();
+      setShowDeleteAccountModal(false);
+      setDeleteConfirmText('');
+      onClose();
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(
+        err.message ||
+          (isId
+            ? 'Gagal menghapus akun. Silakan coba lagi.'
+            : 'Failed to delete account. Please try again.')
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleSaveTipSettings = async (e) => {
     e.preventDefault();
     setSavingProfile(true);
@@ -1131,6 +1179,7 @@ export default function MyActivityModal({
             )
           ) : (
             /* TAB 3: PROFIL & QR TIP */
+            <>
             <form onSubmit={handleSaveTipSettings} className="space-y-3.5">
               {/* Banner Status Akun */}
               {isContributorOrAdmin ? (
@@ -1395,6 +1444,40 @@ export default function MyActivityModal({
                   : 'Save Tip QR Settings'}
               </button>
             </form>
+
+            {/* Zona Berbahaya: Hapus Akun Permanen */}
+            <div className="mt-4 pt-4 border-t border-slate-200">
+              <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <p className="font-bold text-rose-900">
+                      {isId ? 'Hapus Akun Permanen' : 'Delete Account Permanently'}
+                    </p>
+                    <p className="text-[11px] text-rose-700 mt-0.5 leading-relaxed">
+                      {isId
+                        ? 'Menghapus profil, file avatar/QR, dan akun login Anda secara permanen. Tindakan ini tidak dapat dibatalkan.'
+                        : 'Permanently removes your profile, uploaded avatar/QR files, and login account. This action cannot be undone.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmText('');
+                    setDeleteError('');
+                    setShowDeleteAccountModal(true);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl border border-rose-300 bg-white hover:bg-rose-600 hover:text-white text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isId ? 'Hapus Akun Saya' : 'Delete My Account'}
+                  </span>
+                </button>
+              </div>
+            </div>
+            </>
           )}
         </div>
       </div>
@@ -1561,6 +1644,92 @@ export default function MyActivityModal({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* Modal Konfirmasi Hapus Akun Permanen */}
+      {showDeleteAccountModal && (
+        <div
+          onClick={
+            deletingAccount
+              ? undefined
+              : () => setShowDeleteAccountModal(false)
+          }
+          className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-[1210] flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleDeleteAccount}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-700">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h3 className="font-extrabold text-sm">
+                  {isId ? 'Konfirmasi Hapus Akun' : 'Confirm Account Deletion'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setShowDeleteAccountModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {isId
+                ? `Seluruh data profil, verifikasi, dan file QR/avatar Anda akan dihapus permanen. Ketik ${requiredConfirmWord} di bawah untuk melanjutkan:`
+                : `All your profile data, verifications, and uploaded QR/avatar files will be permanently deleted. Type ${requiredConfirmWord} below to continue:`}
+            </p>
+
+            {deleteError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {deleteError}
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              disabled={deletingAccount}
+              placeholder={requiredConfirmWord}
+              autoFocus
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase focus:outline-none focus:border-rose-500"
+            />
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setShowDeleteAccountModal(false)}
+                className="py-2 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {isId ? 'Batal' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  deletingAccount ||
+                  deleteConfirmText.trim().toUpperCase() !== requiredConfirmWord
+                }
+                className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {deletingAccount ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{isId ? 'Menghapus...' : 'Deleting...'}</span>
+                  </>
+                ) : (
+                  <span>
+                    {isId ? 'Hapus Permanen' : 'Delete Forever'}
+                  </span>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -2400,6 +2400,21 @@ export default function App() {
         onFocusSpot={handleFocusSpotFromActivity}
         onAvatarUpdated={setProfileAvatarUrl}
         onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
+        onAccountDeleted={() => {
+          setCurrentUser(null);
+          setIsAdmin(false);
+          setProfileAvatarUrl('');
+          setProfileFullName('');
+          setSavedIds([]);
+          setOnlySaved(false);
+          setIsMyActivityOpen(false);
+          showToast(
+            lang === 'id'
+              ? 'Akun Anda telah dihapus secara permanen.'
+              : 'Your account has been permanently deleted.',
+            'success'
+          );
+        }}
       />
 
       {/* MODAL KARTU BAHASA LOKAL UNTUK PELAYAN */}
