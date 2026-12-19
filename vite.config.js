@@ -10,6 +10,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon-192.png', 'icon-512.png', 'logo.png'],
+      workbox: {
+        navigateFallbackDenylist: [/^\/\.well-known\//],
+      },
       manifest: {
         name: 'Halal Finder - Global Halal Food Map',
         short_name: 'Halal Finder',

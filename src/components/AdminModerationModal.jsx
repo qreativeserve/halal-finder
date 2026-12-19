@@ -289,6 +289,19 @@ export default function AdminModerationModal({
     setActionLoadingId(null);
   };
 
+  const handleDeleteAbusiveReview = async (rep) => {
+    if (!isSupabaseConfigured || !rep?.suggested_value) return;
+    setActionLoadingId(rep.id);
+    const { error } = await supabase
+      .from('reviews')
+      .delete()
+      .eq('id', rep.suggested_value);
+    if (!error) {
+      await markReportStatus(rep.id, 'resolved');
+    }
+    setActionLoadingId(null);
+  };
+
   const handleDeleteReport = async (id) => {
     if (!isSupabaseConfigured) return;
     setActionLoadingId(id);
@@ -492,6 +505,9 @@ export default function AdminModerationModal({
                         : 'Wrong Location',
                       duplicate: isId ? 'Duplikat' : 'Duplicate',
                       claim: isId ? 'Klaim Usaha' : 'Merchant Claim',
+                      review_abuse: isId
+                        ? 'Penyalahgunaan Ulasan'
+                        : 'Review Abuse',
                       other: isId ? 'Lainnya' : 'Other',
                     };
                     return labels[type] || type || 'Report';
@@ -574,6 +590,8 @@ export default function AdminModerationModal({
                                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                                         rep.report_type === 'claim'
                                           ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                          : rep.report_type === 'review_abuse'
+                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
                                           : 'bg-amber-50 text-amber-700 border-amber-200'
                                       }`}
                                     >
@@ -668,7 +686,22 @@ export default function AdminModerationModal({
                                 </p>
 
                                 {isPendingRep ? (
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {rep.report_type === 'review_abuse' &&
+                                      rep.suggested_value && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusyRep}
+                                          onClick={() =>
+                                            handleDeleteAbusiveReview(rep)
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+                                        >
+                                          {isId
+                                            ? 'Hapus Ulasan'
+                                            : 'Delete Review'}
+                                        </button>
+                                      )}
                                     <button
                                       type="button"
                                       disabled={isBusyRep}
@@ -680,7 +713,11 @@ export default function AdminModerationModal({
                                       }
                                       className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-60"
                                     >
-                                      {isId
+                                      {rep.report_type === 'review_abuse'
+                                        ? isId
+                                          ? 'Tandai Selesai'
+                                          : 'Mark Resolved'
+                                        : isId
                                         ? 'Approve & Terapkan'
                                         : 'Approve & Apply'}
                                     </button>

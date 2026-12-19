@@ -12,12 +12,18 @@ async function clearUserFolder(
   bucket: string,
   userId: string
 ) {
-  const { data: files, error } = await supabaseAdmin.storage
-    .from(bucket)
-    .list(userId, { limit: 100 });
-  if (error || !files || files.length === 0) return;
-  const paths = files.map((f) => `${userId}/${f.name}`);
-  await supabaseAdmin.storage.from(bucket).remove(paths);
+  let offset = 0;
+  const limit = 100;
+  while (true) {
+    const { data: files, error } = await supabaseAdmin.storage
+      .from(bucket)
+      .list(userId, { limit, offset });
+    if (error || !files || files.length === 0) break;
+    const paths = files.map((f) => `${userId}/${f.name}`);
+    await supabaseAdmin.storage.from(bucket).remove(paths);
+    if (files.length < limit) break;
+    offset += limit;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -63,7 +69,15 @@ Deno.serve(async (req) => {
 
     // 2. Hapus/anonimkan data pribadi user
     await adminClient.from('spot_verifications').delete().eq('user_id', user.id);
-    await adminClient.from('spot_reports').delete().eq('user_id', user.id);
+    await adminClient.from('reviews').delete().eq('user_id', user.id);
+    await adminClient
+      .from('spot_reports')
+      .update({
+        contact_name: 'Deleted User',
+        contact_info: '[deleted]',
+        user_id: null,
+      })
+      .eq('user_id', user.id);
     await adminClient.from('profiles').delete().eq('id', user.id);
 
     // 3. Hapus akun dari Supabase Auth
