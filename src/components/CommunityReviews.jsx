@@ -9,6 +9,7 @@ import {
   X,
   Image as ImageIcon,
   ZoomIn,
+  Flag,
 } from 'lucide-react';
 import { UI_TEXT } from '../data/restaurants';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -95,6 +96,42 @@ export default function CommunityReviews({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [reportedReviewIds, setReportedReviewIds] = useState({});
+  const [reportingId, setReportingId] = useState(null);
+
+  const handleReportReview = async (rev) => {
+    if (!currentUser) {
+      onRequireLogin?.();
+      return;
+    }
+    if (!isSupabaseConfigured || reportingId || reportedReviewIds[rev.id]) {
+      return;
+    }
+    setReportingId(rev.id);
+    try {
+      const { error } = await supabase.from('spot_reports').insert([
+        {
+          restaurant_id: String(restaurantId),
+          restaurant_name: `Review by ${rev.reviewer_name || 'User'}`,
+          report_type: 'review_abuse',
+          contact_name:
+            currentUser.user_metadata?.full_name ||
+            currentUser.email?.split('@')[0] ||
+            'User',
+          contact_info: currentUser.email || '',
+          suggested_value: String(rev.id),
+          message: `Reported review (${rev.rating}★): ${(rev.comment || '').slice(0, 200)}`,
+          status: 'pending',
+          user_id: currentUser.id,
+        },
+      ]);
+      if (!error) {
+        setReportedReviewIds((prev) => ({ ...prev, [rev.id]: true }));
+      }
+    } finally {
+      setReportingId(null);
+    }
+  };
 
   const PHOTO_TAG_LABELS = {
     certificate: isId ? 'Sertifikat / Logo Halal' : 'Halal Cert / Logo',
@@ -547,6 +584,30 @@ export default function CommunityReviews({
                     <span className="text-[10px] text-slate-400">
                       {formatDate(rev.created_at)}
                     </span>
+                    <button
+                      type="button"
+                      disabled={
+                        reportingId === rev.id ||
+                        Boolean(reportedReviewIds[rev.id])
+                      }
+                      onClick={() => handleReportReview(rev)}
+                      title={
+                        reportedReviewIds[rev.id]
+                          ? isId
+                            ? 'Ulasan dilaporkan'
+                            : 'Reported'
+                          : isId
+                          ? 'Laporkan ulasan'
+                          : 'Report review'
+                      }
+                      className={`p-1 rounded-md transition cursor-pointer disabled:cursor-default ${
+                        reportedReviewIds[rev.id]
+                          ? 'text-amber-600 bg-amber-50'
+                          : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                      }`}
+                    >
+                      <Flag className="w-3 h-3" />
+                    </button>
                   </div>
                 </div>
 

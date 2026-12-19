@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Heart, QrCode, Download, Award, ExternalLink } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSafeExternalUrl } from '../utils/urlSafety';
 
 export default function ContributorTipCard({ userId, lang }) {
   const isId = lang === 'id';
@@ -75,7 +76,8 @@ export default function ContributorTipCard({ userId, lang }) {
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      window.open(activeMethod.qr_url, '_blank', 'noopener,noreferrer');
+      const safeQrUrl = getSafeExternalUrl(activeMethod.qr_url);
+      if (safeQrUrl) window.open(safeQrUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -191,9 +193,9 @@ export default function ContributorTipCard({ userId, lang }) {
                 </button>
               )}
 
-              {activeMethod.link && (
+              {getSafeExternalUrl(activeMethod.link) && (
                 <a
-                  href={activeMethod.link}
+                  href={getSafeExternalUrl(activeMethod.link)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"

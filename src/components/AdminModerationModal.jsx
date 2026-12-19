@@ -15,6 +15,7 @@ import { HALAL_STATUS_CONFIG, UI_TEXT } from '../data/restaurants';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import ConfirmDialog from './ConfirmDialog';
 import { findPossibleDuplicates } from '../utils/duplicateCheck';
+import { getSafeExternalUrl } from '../utils/urlSafety';
 
 const ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '202699';
 
@@ -900,9 +901,9 @@ export default function AdminModerationModal({
                           </span>{' '}
                           {row.verification_note_en}
                         </div>
-                        {row.certificate_url && (
+                        {getSafeExternalUrl(row.certificate_url) && (
                           <a
-                            href={row.certificate_url}
+                            href={getSafeExternalUrl(row.certificate_url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-emerald-700 font-semibold underline shrink-0"

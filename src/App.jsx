@@ -57,7 +57,9 @@ import DietaryCardModal from './components/DietaryCardModal';
 import LeaderboardModal from './components/LeaderboardModal';
 import PrayerAndMosqueSection from './components/PrayerAndMosqueSection';
 import SpotVerificationBar from './components/SpotVerificationBar';
+import LegalPages from './components/LegalPages';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { getSafeExternalUrl } from './utils/urlSafety';
 import {
   getOpenStatus,
   isLateNightOr24H,
@@ -274,6 +276,26 @@ function getCachedPin(halalStatus, isSelected) {
 export default function App() {
   const [lang, setLang] = useState('en');
   const t = UI_TEXT[lang];
+
+  const [currentPath, setCurrentPath] = useState(
+    () => window.location.pathname || '/'
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setCurrentPath(window.location.pathname || '/');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToPath = useCallback((nextPath) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setCurrentPath(nextPath);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   // Mode tampilan di HP: 'map' (Peta penuh + kartu mengambang) atau 'list' (Daftar penuh)
   const [mobileView, setMobileView] = useState('map');
@@ -1133,6 +1155,27 @@ export default function App() {
     Boolean(claimTargetResto) ||
     Boolean(detailModalResto);
 
+  const normalizedRoutePath = (currentPath || '/')
+    .toLowerCase()
+    .replace(/\/+$/, '');
+  const isLegalRoute = [
+    '/privacy',
+    '/privacy-policy',
+    '/terms',
+    '/delete-account',
+  ].includes(normalizedRoutePath);
+
+  if (isLegalRoute) {
+    return (
+      <LegalPages
+        path={currentPath}
+        lang={lang}
+        onToggleLang={() => setLang(lang === 'en' ? 'id' : 'en')}
+        onNavigate={navigateToPath}
+      />
+    );
+  }
+
   return (
     <div className="fixed inset-0 h-dvh w-full overflow-hidden flex flex-col bg-slate-50 text-slate-800">
       {/* TOAST NOTIFIKASI MODERN */}
@@ -1691,6 +1734,33 @@ export default function App() {
                       : `Show 30 more (${filteredRestaurants.length - visibleListLimit} remaining)`}
                   </button>
                 )}
+
+                {/* Tautan Legal & Kepatuhan */}
+                <div className="pt-3 pb-1 flex items-center justify-center gap-2 text-[11px] text-slate-400 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => navigateToPath('/privacy')}
+                    className="hover:text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {lang === 'id' ? 'Privasi' : 'Privacy Policy'}
+                  </button>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={() => navigateToPath('/terms')}
+                    className="hover:text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {lang === 'id' ? 'Ketentuan' : 'Terms'}
+                  </button>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={() => navigateToPath('/delete-account')}
+                    className="hover:text-rose-600 hover:underline cursor-pointer"
+                  >
+                    {lang === 'id' ? 'Hapus Akun' : 'Delete Account'}
+                  </button>
+                </div>
               </>
             )}
           </div>
@@ -2012,8 +2082,9 @@ export default function App() {
                 const extra = detailExtras[detailModalResto.id];
                 const verificationNote =
                   extra?.verificationNote || detailModalResto.verificationNote;
-                const certificateUrl =
-                  extra?.certificateUrl ?? detailModalResto.certificateUrl;
+                const safeCertificateUrl = getSafeExternalUrl(
+                  extra?.certificateUrl ?? detailModalResto.certificateUrl
+                );
 
                 return (
                   <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
@@ -2029,47 +2100,46 @@ export default function App() {
                       </p>
                     )}
 
-                    {typeof certificateUrl === 'string' &&
-                      certificateUrl.trim().startsWith('http') && (
-                        <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
-                          <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            <span>{t.proofPhotoLabel}</span>
-                          </p>
+                    {safeCertificateUrl && (
+                      <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                        <p className="text-[11px] font-bold text-emerald-800 flex items-center gap-1">
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>{t.proofPhotoLabel}</span>
+                        </p>
 
-                          {certErrorId !== detailModalResto.id ? (
-                            <a
-                              href={certificateUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block w-full overflow-hidden rounded-xl border border-emerald-200 bg-white"
-                            >
-                              <img
-                                src={certificateUrl}
-                                alt="Halal Certificate Proof"
-                                onError={() =>
-                                  setCertErrorId(detailModalResto.id)
-                                }
-                                className="w-full max-h-48 object-cover hover:scale-[1.02] transition-transform"
-                              />
-                            </a>
-                          ) : (
-                            <a
-                              href={certificateUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 transition"
-                            >
-                              <span>
-                                {lang === 'id'
-                                  ? 'Lihat Dokumen Verifikasi'
-                                  : 'View Verification Source'}
-                              </span>
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                        </div>
-                      )}
+                        {certErrorId !== detailModalResto.id ? (
+                          <a
+                            href={safeCertificateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block w-full overflow-hidden rounded-xl border border-emerald-200 bg-white"
+                          >
+                            <img
+                              src={safeCertificateUrl}
+                              alt="Halal Certificate Proof"
+                              onError={() =>
+                                setCertErrorId(detailModalResto.id)
+                              }
+                              className="w-full max-h-48 object-cover hover:scale-[1.02] transition-transform"
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            href={safeCertificateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 transition"
+                          >
+                            <span>
+                              {lang === 'id'
+                                ? 'Lihat Dokumen Verifikasi'
+                                : 'View Verification Source'}
+                            </span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -2385,6 +2455,7 @@ export default function App() {
         onClose={() => setIsAuthModalOpen(false)}
         lang={lang}
         reasonText={authReasonText}
+        onNavigate={navigateToPath}
       />
 
       {/* MODAL KONTRIBUSIKU (MY ACTIVITY) */}
@@ -2400,6 +2471,7 @@ export default function App() {
         onFocusSpot={handleFocusSpotFromActivity}
         onAvatarUpdated={setProfileAvatarUrl}
         onProfileUpdated={({ fullName }) => setProfileFullName(fullName)}
+        onNavigate={navigateToPath}
         onAccountDeleted={() => {
           setCurrentUser(null);
           setIsAdmin(false);

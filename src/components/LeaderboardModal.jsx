@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSafeExternalUrl } from '../utils/urlSafety';
 
 export default function LeaderboardModal({
   isOpen,
@@ -70,7 +71,8 @@ export default function LeaderboardModal({
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      window.open(user.tip_qr_url, '_blank', 'noopener,noreferrer');
+      const safeQrUrl = getSafeExternalUrl(user.tip_qr_url);
+      if (safeQrUrl) window.open(safeQrUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -320,9 +322,9 @@ export default function LeaderboardModal({
                 </button>
               )}
 
-              {selectedTipUser.tip_link && (
+              {getSafeExternalUrl(selectedTipUser.tip_link) && (
                 <a
-                  href={selectedTipUser.tip_link}
+                  href={getSafeExternalUrl(selectedTipUser.tip_link)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"

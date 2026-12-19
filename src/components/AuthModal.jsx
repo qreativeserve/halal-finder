@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { X, Mail, Lock, Loader2, LogIn, UserPlus } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
-export default function AuthModal({ isOpen, onClose, lang, reasonText }) {
+export default function AuthModal({
+  isOpen,
+  onClose,
+  lang,
+  reasonText,
+  onNavigate,
+}) {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -254,6 +260,30 @@ export default function AuthModal({ isOpen, onClose, lang, reasonText }) {
               : 'Sign Up'}
           </button>
         </p>
+
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-2 text-[11px] text-slate-400">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onNavigate?.('/privacy');
+            }}
+            className="hover:text-emerald-700 hover:underline cursor-pointer"
+          >
+            {isId ? 'Kebijakan Privasi' : 'Privacy Policy'}
+          </button>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onNavigate?.('/terms');
+            }}
+            className="hover:text-emerald-700 hover:underline cursor-pointer"
+          >
+            {isId ? 'Ketentuan Layanan' : 'Terms'}
+          </button>
+        </div>
       </div>
     </div>
   );

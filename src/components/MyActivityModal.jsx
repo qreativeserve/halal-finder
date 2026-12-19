@@ -57,6 +57,7 @@ export default function MyActivityModal({
   onAvatarUpdated,
   onProfileUpdated,
   onAccountDeleted,
+  onNavigate,
 }) {
   const isId = lang === 'id';
   const [activeTab, setActiveTab] = useState('spots'); // 'spots' | 'reviews' | 'qr'
@@ -1476,6 +1477,41 @@ export default function MyActivityModal({
                   </span>
                 </button>
               </div>
+
+              <div className="pt-3 flex items-center justify-center gap-2 text-[11px] text-slate-400 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate?.('/privacy');
+                  }}
+                  className="hover:text-emerald-700 hover:underline cursor-pointer"
+                >
+                  {isId ? 'Kebijakan Privasi' : 'Privacy Policy'}
+                </button>
+                <span>•</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate?.('/terms');
+                  }}
+                  className="hover:text-emerald-700 hover:underline cursor-pointer"
+                >
+                  {isId ? 'Ketentuan' : 'Terms'}
+                </button>
+                <span>•</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate?.('/delete-account');
+                  }}
+                  className="hover:text-rose-600 hover:underline cursor-pointer"
+                >
+                  {isId ? 'Hapus Akun' : 'Delete Account'}
+                </button>
+              </div>
             </div>
             </>
           )}
@@ -1685,8 +1721,24 @@ export default function MyActivityModal({
             </p>
 
             {deleteError && (
-              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                {deleteError}
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-1.5">
+                <p>{deleteError}</p>
+                <a
+                  href={`mailto:diyaulhaqandika@gmail.com?subject=${encodeURIComponent(
+                    isId
+                      ? 'Permintaan Hapus Akun Halal Finder'
+                      : 'Halal Finder Account Deletion Request'
+                  )}&body=${encodeURIComponent(
+                    `Account email: ${currentUser?.email || ''}`
+                  )}`}
+                  className="inline-flex items-center gap-1 font-bold underline text-rose-800"
+                >
+                  <span>
+                    {isId
+                      ? 'Ajukan hapus manual ke diyaulhaqandika@gmail.com ↗'
+                      : 'Request manual deletion via diyaulhaqandika@gmail.com ↗'}
+                  </span>
+                </a>
               </div>
             )}
 
