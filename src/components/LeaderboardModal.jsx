@@ -25,17 +25,84 @@ export default function LeaderboardModal({
   const [leaders, setLeaders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTipUser, setSelectedTipUser] = useState(null);
+  const [tipMethods, setTipMethods] = useState([]);
+  const [activeMethodIdx, setActiveMethodIdx] = useState(0);
   const [signedQrUrls, setSignedQrUrls] = useState({});
   const [loadingQr, setLoadingQr] = useState(false);
 
   useEffect(() => {
-    const rawPath = selectedTipUser?.tip_qr_url || '';
-    const isDirectUrl = /^https?:\/\//i.test(rawPath);
+    if (!selectedTipUser?.user_id) return;
+
+    const fallbackMethods =
+      selectedTipUser.tip_qr_url || selectedTipUser.tip_link
+        ? [
+            {
+              id: 'legacy',
+              label: selectedTipUser.tip_method_label || 'QRIS / E-Wallet',
+              link: selectedTipUser.tip_link || '',
+              qr_path: selectedTipUser.tip_qr_url || '',
+            },
+          ]
+        : [];
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      if (!active) return;
+      setActiveMethodIdx(0);
+      setTipMethods(fallbackMethods);
+
+      if (!isSupabaseConfigured) return;
+      try {
+        const { data, error } = await supabase.rpc('get_contributor_tip_info', {
+          target_user_id: selectedTipUser.user_id,
+        });
+        if (!active || error) return;
+        const info = Array.isArray(data) ? data[0] : data;
+        const rawList = Array.isArray(info?.tip_methods)
+          ? info.tip_methods
+          : [];
+        const valid = rawList
+          .filter((m) => m && (m.link || m.qr_path || m.qr_url))
+          .map((m, idx) => ({
+            id: m.id || `m-${idx}`,
+            label: m.label || 'Tip',
+            link: m.link || '',
+            qr_path: m.qr_path || m.qr_url || '',
+          }));
+
+        if (valid.length > 0) {
+          setTipMethods(valid);
+        } else if (info && (info.tip_qr_url || info.tip_link)) {
+          setTipMethods([
+            {
+              id: 'legacy',
+              label: info.tip_method_label || 'QRIS / E-Wallet',
+              link: info.tip_link || '',
+              qr_path: info.tip_qr_url || '',
+            },
+          ]);
+        }
+      } catch {
+        // Fallback already set
+      }
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [selectedTipUser]);
+
+  const activeMethod = tipMethods[activeMethodIdx] || tipMethods[0] || {};
+  const activeQrPath = activeMethod.qr_path || '';
+
+  useEffect(() => {
+    const isDirectUrl = /^https?:\/\//i.test(activeQrPath);
     if (
       !selectedTipUser?.user_id ||
-      !rawPath ||
+      !activeQrPath ||
       isDirectUrl ||
-      signedQrUrls[rawPath] ||
+      signedQrUrls[activeQrPath] ||
       !isSupabaseConfigured
     ) {
       return;
@@ -49,7 +116,7 @@ export default function LeaderboardModal({
         .invoke('get-tip-qr-url', {
           body: {
             contributor_id: selectedTipUser.user_id,
-            qr_path: rawPath,
+            qr_path: activeQrPath,
           },
         })
         .then(({ data, error }) => {
@@ -57,7 +124,7 @@ export default function LeaderboardModal({
           if (!error && data?.signedUrl) {
             setSignedQrUrls((prev) => ({
               ...prev,
-              [rawPath]: data.signedUrl,
+              [activeQrPath]: data.signedUrl,
             }));
           }
         })
@@ -70,7 +137,7 @@ export default function LeaderboardModal({
       active = false;
       clearTimeout(timer);
     };
-  }, [selectedTipUser, signedQrUrls]);
+  }, [selectedTipUser?.user_id, activeQrPath, signedQrUrls]);
 
   useEffect(() => {
     if (!isOpen || !isSupabaseConfigured) return;
@@ -109,8 +176,8 @@ export default function LeaderboardModal({
     return signedQrUrls[rawPath] || '';
   };
 
-  const handleDownloadQr = async (user) => {
-    const qrUrl = resolveQrUrl(user?.tip_qr_url);
+  const handleDownloadQr = async (user, qrPath) => {
+    const qrUrl = resolveQrUrl(qrPath);
     if (!qrUrl) return;
     try {
       const res = await fetch(qrUrl);
@@ -334,10 +401,31 @@ export default function LeaderboardModal({
             className="bg-white rounded-t-3xl sm:rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4 text-center pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
           >
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <QrCode className="w-3 h-3" />
-                {selectedTipUser.tip_method_label || 'QRIS / E-Wallet'}
-              </span>
+              {tipMethods.length > 1 ? (
+                <div className="flex items-center justify-center gap-1.5 flex-wrap pb-1">
+                  {tipMethods.map((method, idx) => (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setActiveMethodIdx(idx)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                        idx === activeMethodIdx
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      {method.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <QrCode className="w-3 h-3" />
+                  {activeMethod.label ||
+                    selectedTipUser.tip_method_label ||
+                    'QRIS / E-Wallet'}
+                </span>
+              )}
               <h3 className="font-extrabold text-base text-slate-900 pt-1">
                 {isId
                   ? `Apresiasi untuk ${selectedTipUser.full_name}`
@@ -351,12 +439,12 @@ export default function LeaderboardModal({
               </p>
             </div>
 
-            {selectedTipUser.tip_qr_url && (
+            {activeQrPath && (
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 inline-block">
-                {resolveQrUrl(selectedTipUser.tip_qr_url) ? (
+                {resolveQrUrl(activeQrPath) ? (
                   <img
-                    src={resolveQrUrl(selectedTipUser.tip_qr_url)}
-                    alt="Contributor QR"
+                    src={resolveQrUrl(activeQrPath)}
+                    alt={`${activeMethod.label || 'Contributor'} QR`}
                     className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
                   />
                 ) : loadingQr ? (
@@ -368,11 +456,11 @@ export default function LeaderboardModal({
             )}
 
             <div className="space-y-2">
-              {selectedTipUser.tip_qr_url && (
+              {activeQrPath && (
                 <button
                   type="button"
-                  disabled={!resolveQrUrl(selectedTipUser.tip_qr_url)}
-                  onClick={() => handleDownloadQr(selectedTipUser)}
+                  disabled={!resolveQrUrl(activeQrPath)}
+                  onClick={() => handleDownloadQr(selectedTipUser, activeQrPath)}
                   className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
@@ -382,9 +470,9 @@ export default function LeaderboardModal({
                 </button>
               )}
 
-              {getSafeExternalUrl(selectedTipUser.tip_link) && (
+              {getSafeExternalUrl(activeMethod.link) && (
                 <a
-                  href={getSafeExternalUrl(selectedTipUser.tip_link)}
+                  href={getSafeExternalUrl(activeMethod.link)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
