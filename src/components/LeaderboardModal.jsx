@@ -25,6 +25,52 @@ export default function LeaderboardModal({
   const [leaders, setLeaders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTipUser, setSelectedTipUser] = useState(null);
+  const [signedQrUrls, setSignedQrUrls] = useState({});
+  const [loadingQr, setLoadingQr] = useState(false);
+
+  useEffect(() => {
+    const rawPath = selectedTipUser?.tip_qr_url || '';
+    const isDirectUrl = /^https?:\/\//i.test(rawPath);
+    if (
+      !selectedTipUser?.user_id ||
+      !rawPath ||
+      isDirectUrl ||
+      signedQrUrls[rawPath] ||
+      !isSupabaseConfigured
+    ) {
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setLoadingQr(true);
+      supabase.functions
+        .invoke('get-tip-qr-url', {
+          body: {
+            contributor_id: selectedTipUser.user_id,
+            qr_path: rawPath,
+          },
+        })
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (!error && data?.signedUrl) {
+            setSignedQrUrls((prev) => ({
+              ...prev,
+              [rawPath]: data.signedUrl,
+            }));
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingQr(false);
+        });
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [selectedTipUser, signedQrUrls]);
 
   useEffect(() => {
     if (!isOpen || !isSupabaseConfigured) return;
@@ -57,10 +103,17 @@ export default function LeaderboardModal({
 
   if (!isOpen) return null;
 
+  const resolveQrUrl = (rawPath) => {
+    if (!rawPath) return '';
+    if (/^https?:\/\//i.test(rawPath)) return rawPath;
+    return signedQrUrls[rawPath] || '';
+  };
+
   const handleDownloadQr = async (user) => {
-    if (!user?.tip_qr_url) return;
+    const qrUrl = resolveQrUrl(user?.tip_qr_url);
+    if (!qrUrl) return;
     try {
-      const res = await fetch(user.tip_qr_url);
+      const res = await fetch(qrUrl);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -71,7 +124,7 @@ export default function LeaderboardModal({
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      const safeQrUrl = getSafeExternalUrl(user.tip_qr_url);
+      const safeQrUrl = getSafeExternalUrl(qrUrl);
       if (safeQrUrl) window.open(safeQrUrl, '_blank', 'noopener,noreferrer');
     }
   };
@@ -300,11 +353,17 @@ export default function LeaderboardModal({
 
             {selectedTipUser.tip_qr_url && (
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 inline-block">
-                <img
-                  src={selectedTipUser.tip_qr_url}
-                  alt="Contributor QR"
-                  className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
-                />
+                {resolveQrUrl(selectedTipUser.tip_qr_url) ? (
+                  <img
+                    src={resolveQrUrl(selectedTipUser.tip_qr_url)}
+                    alt="Contributor QR"
+                    className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
+                  />
+                ) : loadingQr ? (
+                  <div className="w-52 h-52 flex items-center justify-center bg-white rounded-xl">
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -312,8 +371,9 @@ export default function LeaderboardModal({
               {selectedTipUser.tip_qr_url && (
                 <button
                   type="button"
+                  disabled={!resolveQrUrl(selectedTipUser.tip_qr_url)}
                   onClick={() => handleDownloadQr(selectedTipUser)}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>

@@ -73,6 +73,7 @@ export default function MyActivityModal({
   ]);
   const [tipMessage, setTipMessage] = useState('');
   const [tipPublic, setTipPublic] = useState(false);
+  const [signedQrPreviews, setSignedQrPreviews] = useState({});
   const [uploadingQrId, setUploadingQrId] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'success' | 'error', text: string }
@@ -98,6 +99,58 @@ export default function MyActivityModal({
   const [cropZoom, setCropZoom] = useState(1);
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
   const [cropError, setCropError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || !isSupabaseConfigured || !currentUser?.id) return;
+
+    const extractQrPath = (val) => {
+      if (typeof val !== 'string') return '';
+      const trimmed = val.trim();
+      if (!trimmed) return '';
+      const marker = '/storage/v1/object/public/contributor-qr/';
+      const idx = trimmed.indexOf(marker);
+      if (idx !== -1) {
+        return trimmed.slice(idx + marker.length).split('?')[0].replace(/^\/+/, '');
+      }
+      if (/^https?:\/\//i.test(trimmed)) return '';
+      return trimmed.split('?')[0].replace(/^\/+/, '');
+    };
+
+    const pending = tipMethods.filter((m) => {
+      const raw = m?.qr_url;
+      if (!raw || signedQrPreviews[raw]) return false;
+      return Boolean(extractQrPath(raw));
+    });
+
+    if (pending.length === 0) return;
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      const pairs = await Promise.all(
+        pending.map(async (m) => {
+          const path = extractQrPath(m.qr_url);
+          if (!path) return [m.qr_url, ''];
+          const { data } = await supabase.storage
+            .from('contributor-qr')
+            .createSignedUrl(path, 3600);
+          return [m.qr_url, data?.signedUrl || ''];
+        })
+      );
+      if (!active) return;
+      const next = {};
+      for (const [raw, signed] of pairs) {
+        if (signed) next[raw] = signed;
+      }
+      if (Object.keys(next).length > 0) {
+        setSignedQrPreviews((prev) => ({ ...prev, ...next }));
+      }
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, currentUser?.id, tipMethods, signedQrPreviews]);
   const dragStateRef = useRef({
     dragging: false,
     startX: 0,
@@ -1335,11 +1388,17 @@ export default function MyActivityModal({
                         </label>
                         {method.qr_url ? (
                           <div className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center gap-3">
-                            <img
-                              src={method.qr_url}
-                              alt={`${method.label} QR`}
-                              className="w-16 h-16 rounded-lg object-contain bg-white border border-slate-100 p-0.5 shrink-0"
-                            />
+                            {signedQrPreviews[method.qr_url] ? (
+                              <img
+                                src={signedQrPreviews[method.qr_url]}
+                                alt={`${method.label} QR`}
+                                className="w-16 h-16 rounded-lg object-contain bg-white border border-slate-100 p-0.5 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0">
+                                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                              </div>
+                            )}
                             <div className="flex items-center gap-2 flex-wrap">
                               <button
                                 type="button"
