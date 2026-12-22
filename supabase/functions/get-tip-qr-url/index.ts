@@ -9,6 +9,23 @@ const ALLOWED_ORIGINS = new Set([
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function normalizeQrPath(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.includes('..') || /[?#\\]/.test(trimmed)) {
+    return '';
+  }
+  const marker = '/storage/v1/object/public/contributor-qr/';
+  const idx = trimmed.indexOf(marker);
+  if (idx !== -1) {
+    return trimmed.slice(idx + marker.length).replace(/^\/+/, '');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return '';
+  }
+  return trimmed.replace(/^\/+/, '');
+}
+
 function getCorsHeaders(req: Request) {
   const origin = req.headers.get('Origin') || '';
   const extraOrigin = Deno.env.get('ALLOWED_ORIGIN') || '';
@@ -46,13 +63,11 @@ Deno.serve(async (req) => {
       typeof body?.contributor_id === 'string'
         ? body.contributor_id.trim()
         : '';
-    const qrPath =
-      typeof body?.qr_path === 'string' ? body.qr_path.trim() : '';
+    const qrPath = normalizeQrPath(body?.qr_path);
 
     if (
       !UUID_RE.test(contributorId) ||
       !qrPath ||
-      qrPath.includes('..') ||
       !qrPath.startsWith(`${contributorId}/`)
     ) {
       return new Response(JSON.stringify({ error: 'Invalid request' }), {
@@ -65,14 +80,19 @@ Deno.serve(async (req) => {
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Verify contributor is opted in (tip_public = true), eligible role, and owns qrPath
-    const { data: tipRows, error: rpcError } = await adminClient.rpc(
-      'get_contributor_tip_info',
-      { target_user_id: contributorId }
-    );
+    // Verify contributor exists, is opted in (tip_public = true), and has eligible role
+    const { data: profile, error: profileError } = await adminClient
+      .from('profiles')
+      .select('id, role, tip_public, tip_methods, tip_qr_url')
+      .eq('id', contributorId)
+      .maybeSingle();
 
-    const tipInfo = Array.isArray(tipRows) ? tipRows[0] : tipRows;
-    if (rpcError || !tipInfo) {
+    if (
+      profileError ||
+      !profile ||
+      profile.tip_public !== true ||
+      (profile.role !== 'contributor' && profile.role !== 'admin')
+    ) {
       return new Response(JSON.stringify({ error: 'Not found' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -80,14 +100,17 @@ Deno.serve(async (req) => {
     }
 
     const allowedPaths = new Set<string>();
-    if (typeof tipInfo.tip_qr_url === 'string' && tipInfo.tip_qr_url) {
-      allowedPaths.add(tipInfo.tip_qr_url);
+    const mainQr = normalizeQrPath(profile.tip_qr_url);
+    if (mainQr && mainQr.startsWith(`${contributorId}/`)) {
+      allowedPaths.add(mainQr);
     }
-    if (Array.isArray(tipInfo.tip_methods)) {
-      for (const m of tipInfo.tip_methods) {
-        if (m && typeof m.qr_path === 'string' && m.qr_path) {
-          allowedPaths.add(m.qr_path);
-        }
+    if (Array.isArray(profile.tip_methods)) {
+      for (const m of profile.tip_methods) {
+        if (!m) continue;
+        const p1 = normalizeQrPath(m.qr_path);
+        const p2 = normalizeQrPath(m.qr_url);
+        if (p1 && p1.startsWith(`${contributorId}/`)) allowedPaths.add(p1);
+        if (p2 && p2.startsWith(`${contributorId}/`)) allowedPaths.add(p2);
       }
     }
 
