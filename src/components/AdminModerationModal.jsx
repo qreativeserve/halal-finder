@@ -17,8 +17,6 @@ import ConfirmDialog from './ConfirmDialog';
 import { findPossibleDuplicates } from '../utils/duplicateCheck';
 import { getSafeExternalUrl } from '../utils/urlSafety';
 
-const ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '202699';
-
 export default function AdminModerationModal({
   isOpen,
   onClose,
@@ -32,9 +30,7 @@ export default function AdminModerationModal({
   const isId = lang === 'id';
   const t = UI_TEXT[lang];
 
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState(false);
+  const [adminAccess, setAdminAccess] = useState('checking');
 
   const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'published' | 'reports'
   const [reportFilter, setReportFilter] = useState('pending'); // 'pending' | 'resolved' | 'dismissed'
@@ -53,6 +49,50 @@ export default function AdminModerationModal({
     certifier: '',
     opening_hours: '',
   });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const verifyAdmin = async () => {
+      if (!isOpen) return;
+
+      setAdminAccess('checking');
+
+      if (!isSupabaseConfigured || !currentUser?.id) {
+        setAdminAccess('denied');
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', currentUser.id)
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (error || data?.role !== 'admin') {
+          setAdminAccess('denied');
+          return;
+        }
+
+        setAdminAccess('allowed');
+      } catch (error) {
+        console.error('Admin verification failed:', error);
+
+        if (!cancelled) {
+          setAdminAccess('denied');
+        }
+      }
+    };
+
+    verifyAdmin();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentUser?.id]);
 
   const fetchAllSpots = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -98,26 +138,15 @@ export default function AdminModerationModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen || !isUnlocked) return;
+    if (!isOpen || adminAccess !== 'allowed') return;
     const id = setTimeout(() => {
       fetchAllSpots();
       fetchReports();
     }, 0);
     return () => clearTimeout(id);
-  }, [isOpen, isUnlocked, fetchAllSpots, fetchReports]);
+  }, [isOpen, adminAccess, fetchAllSpots, fetchReports]);
 
   if (!isOpen) return null;
-
-  const handleUnlock = (e) => {
-    e.preventDefault();
-    if (pinInput === ADMIN_PIN) {
-      setIsUnlocked(true);
-      setPinError(false);
-      setPinInput('');
-    } else {
-      setPinError(true);
-    }
-  };
 
   const handleToggleApproval = async (row, targetStatus) => {
     if (!isSupabaseConfigured) return;
@@ -383,43 +412,49 @@ export default function AdminModerationModal({
           </button>
         </div>
 
-        {/* LAYAR KUNCI PIN */}
-        {!isUnlocked ? (
-          <form
-            onSubmit={handleUnlock}
-            className="p-8 max-w-sm mx-auto w-full text-center space-y-4"
-          >
+        {/* GERBANG AKSES ADMIN BERBASIS ROLE */}
+        {adminAccess !== 'allowed' ? (
+          <div className="p-8 max-w-sm mx-auto w-full text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
-              <Lock className="w-6 h-6" />
-            </div>
-            <div>
-              <label className="block text-sm font-bold text-slate-800 mb-1">
-                {t.adminPinLabel}
-              </label>
-              <input
-                type="password"
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  setPinError(false);
-                }}
-                placeholder="••••••"
-                autoFocus
-                className="w-full px-4 py-2.5 text-center tracking-widest text-base font-bold rounded-xl border border-slate-300 focus:border-emerald-500 outline-none"
-              />
-              {pinError && (
-                <p className="text-xs text-rose-600 font-medium mt-1.5">
-                  {t.adminPinWrong}
-                </p>
+              {adminAccess === 'checking' ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <Lock className="w-6 h-6" />
               )}
             </div>
-            <button
-              type="submit"
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
-            >
-              {t.adminUnlockBtn}
-            </button>
-          </form>
+
+            <div>
+              <h3 className="font-bold text-slate-800">
+                {adminAccess === 'checking'
+                  ? isId
+                    ? 'Memeriksa akses admin...'
+                    : 'Checking admin access...'
+                  : isId
+                    ? 'Akses Ditolak'
+                    : 'Access Denied'}
+              </h3>
+
+              <p className="text-xs text-slate-500 mt-2">
+                {adminAccess === 'checking'
+                  ? isId
+                    ? 'Mohon tunggu sebentar.'
+                    : 'Please wait a moment.'
+                  : isId
+                    ? 'Panel ini hanya dapat diakses oleh akun administrator.'
+                    : 'This panel is restricted to administrator accounts.'}
+              </p>
+            </div>
+
+            {adminAccess === 'denied' && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+              >
+                {isId ? 'Tutup' : 'Close'}
+              </button>
+            )}
+          </div>
         ) : (
           /* ISI PANEL MODERASI */
           <div className="flex flex-col flex-1 overflow-hidden">

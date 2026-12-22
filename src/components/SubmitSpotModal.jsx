@@ -348,7 +348,7 @@ export default function SubmitSpotModal({
     try {
       let certificateUrl = null;
       if (proofFile && isSupabaseConfigured) {
-        certificateUrl = await uploadProofImage(proofFile);
+        certificateUrl = await uploadProofImage(proofFile, currentUser?.id);
       }
 
       const finalCuisineEn = form.cuisineEn.trim() || form.cuisineId.trim();
@@ -943,7 +943,7 @@ export default function SubmitSpotModal({
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={(e) => setProofFile(e.target.files?.[0] || null)}
                   className="hidden"
                 />

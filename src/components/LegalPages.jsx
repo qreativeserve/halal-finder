@@ -6,6 +6,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
+const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'support@halalfinder.app';
+
 export default function LegalPages({
   path,
   lang,
@@ -185,6 +187,24 @@ export default function LegalPages({
                   .
                 </p>
               </section>
+
+              <section className="space-y-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  {isId ? '4. Kontak Developer' : '4. Developer Contact'}
+                </h2>
+                <p className="text-xs sm:text-sm">
+                  {isId
+                    ? 'Jika Anda memiliki pertanyaan terkait privasi, keamanan data, atau permintaan penghapusan data manual, hubungi kami melalui email: '
+                    : 'If you have any questions about privacy, data security, or manual data deletion requests, please contact us at: '}
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}`}
+                    className="text-emerald-700 font-bold underline"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                  .
+                </p>
+              </section>
             </>
           )}
 
@@ -280,6 +300,28 @@ export default function LegalPages({
                       : 'Open the Tip QR tab, scroll to Delete Account Permanently, and confirm.'}
                   </li>
                 </ol>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  {isId
+                    ? 'Tidak Bisa Masuk? Minta Penghapusan via Email'
+                    : 'Cannot Sign In? Request Deletion via Email'}
+                </h2>
+                <p className="text-xs sm:text-sm">
+                  {isId
+                    ? 'Jika Anda kehilangan akses ke akun, kirim permintaan penghapusan dari alamat email terdaftar ke '
+                    : 'If you lost access to your account, send a deletion request from your registered email address to '}
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}?subject=Halal%20Finder%20Account%20Deletion%20Request`}
+                    className="text-emerald-700 font-bold underline"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                  {isId
+                    ? '. Permintaan akan diproses maksimal dalam 7 hari kerja.'
+                    : '. Requests are processed within 7 business days.'}
+                </p>
               </section>
 
               <section className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs sm:text-sm">
