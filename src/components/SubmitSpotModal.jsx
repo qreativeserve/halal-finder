@@ -336,7 +336,8 @@ export default function SubmitSpotModal({
           'Unable to access GPS location. Please search or click directly on the map.'
         );
         setGpsLoading(false);
-      }
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
     );
   };
 

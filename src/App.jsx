@@ -756,11 +756,26 @@ export default function App() {
         setMapView({ center: [coords.lat, coords.lng], zoom: 14 });
         setLocatingUser(false);
       },
-      () => {
-        showToast(t.gpsErrorMsg, 'error');
+      (err) => {
+        const isId = lang === 'id';
+        let msg;
+        if (err?.code === 1) {
+          msg = isId
+            ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan perangkat atau aplikasi.'
+            : 'Location permission denied. Please allow location access in your device or app settings.';
+        } else if (err?.code === 3) {
+          msg = isId
+            ? 'Waktu pencarian lokasi habis. Pastikan GPS aktif lalu coba lagi.'
+            : 'Location request timed out. Please make sure GPS is on and try again.';
+        } else {
+          msg = isId
+            ? 'Tidak dapat mengambil lokasimu saat ini. Pastikan GPS aktif lalu coba lagi.'
+            : 'Unable to get your location right now. Please check your GPS and try again.';
+        }
+        showToast(msg, 'error');
         setLocatingUser(false);
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
     );
   };
 
