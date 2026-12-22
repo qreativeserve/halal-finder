@@ -14,14 +14,10 @@ export default function ContributorTipCard({ userId, lang }) {
 
     let active = true;
     supabase
-      .from('profiles')
-      .select(
-        'id, full_name, avatar_url, role, tip_methods, tip_qr_url, tip_method_label, tip_link, tip_message, approved_spots_count'
-      )
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!active || !data) return;
+      .rpc('get_contributor_tip_info', { target_user_id: userId })
+      .then(({ data: rawData, error }) => {
+        const data = Array.isArray(rawData) ? rawData[0] : rawData;
+        if (!active || error || !data) return;
         const isEligibleRole =
           data.role === 'contributor' || data.role === 'admin';
 

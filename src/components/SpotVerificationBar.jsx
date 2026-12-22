@@ -21,9 +21,7 @@ export default function SpotVerificationBar({
       return {
         count: cached.count,
         latestVerifiedAt: cached.latestVerifiedAt,
-        userVerified: Boolean(
-          currentUser?.id && cached.verifiedUserIds.has(currentUser.id)
-        ),
+        userVerified: Boolean(currentUser?.id && cached.userVerified),
       };
     }
     return { count: 0, latestVerifiedAt: null, userVerified: false };
@@ -35,30 +33,24 @@ export default function SpotVerificationBar({
 
     let active = true;
     supabase
-      .from('spot_verifications')
-      .select('user_id, verified_at')
-      .eq('restaurant_id', spotId)
-      .order('verified_at', { ascending: false })
+      .rpc('get_spot_verification_summary', { target_restaurant_id: spotId })
       .then(({ data, error }) => {
-        if (!active || error || !Array.isArray(data)) return;
-        const verifiedUserIds = new Set(
-          data.map((row) => row.user_id).filter(Boolean)
-        );
-        const latestVerifiedAt = data[0]?.verified_at || null;
-        const count = data.length;
+        if (!active || error) return;
+        const row = Array.isArray(data) ? data[0] : data;
+        const count = Number(row?.total_count || 0);
+        const latestVerifiedAt = row?.latest_verified_at || null;
+        const userVerified = Boolean(currentUser?.id && row?.user_verified);
 
         verificationCache.set(spotId, {
           count,
           latestVerifiedAt,
-          verifiedUserIds,
+          userVerified,
         });
 
         setSummary({
           count,
           latestVerifiedAt,
-          userVerified: Boolean(
-            currentUser?.id && verifiedUserIds.has(currentUser.id)
-          ),
+          userVerified,
         });
       });
 

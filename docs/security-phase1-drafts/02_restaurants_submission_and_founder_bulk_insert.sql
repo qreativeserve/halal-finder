@@ -48,7 +48,7 @@ SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_founder_id CONSTANT uuid := '<FOUNDER_USER_UUID>'::uuid;
+  v_founder_id CONSTANT uuid := 'e753d79a-fd93-4620-9440-f38970e54494'::uuid;
 BEGIN
   -- PATH A: Verified Supabase SQL Editor Founder Bulk Insert
   IF current_user IN ('postgres', 'supabase_admin')

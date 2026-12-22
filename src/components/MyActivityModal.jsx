@@ -72,6 +72,7 @@ export default function MyActivityModal({
     createTipMethod({ label: 'QRIS (Indonesia)' }),
   ]);
   const [tipMessage, setTipMessage] = useState('');
+  const [tipPublic, setTipPublic] = useState(false);
   const [uploadingQrId, setUploadingQrId] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'success' | 'error', text: string }
@@ -125,11 +126,7 @@ export default function MyActivityModal({
             .select('*')
             .eq('user_id', currentUser.id)
             .order('created_at', { ascending: false }),
-          supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', currentUser.id)
-            .maybeSingle(),
+          supabase.rpc('get_my_profile_private'),
         ]);
 
         if (!isMounted) return;
@@ -141,8 +138,11 @@ export default function MyActivityModal({
         }
 
         const localApproved = spotsData.filter((s) => s.is_approved).length;
-        if (!profileRes.error && profileRes.data) {
-          const p = profileRes.data;
+        const privateProfile = Array.isArray(profileRes.data)
+          ? profileRes.data[0]
+          : profileRes.data;
+        if (!profileRes.error && privateProfile) {
+          const p = privateProfile;
           const totalApp = Math.max(p.approved_spots_count || 0, localApproved);
           setApprovedCount(totalApp);
           setProfileRole(
@@ -186,6 +186,7 @@ export default function MyActivityModal({
             ]);
           }
           setTipMessage(p.tip_message || '');
+          setTipPublic(Boolean(p.tip_public));
         } else {
           setApprovedCount(localApproved);
           setProfileRole(localApproved >= 1 ? 'contributor' : 'user');
@@ -576,7 +577,7 @@ export default function MyActivityModal({
       const filePath = `${currentUser.id}/avatar-${Date.now()}.jpg`;
 
       const { error: uploadErr } = await supabase.storage
-        .from('contributor-qr')
+        .from('avatars')
         .upload(filePath, finalFile, {
           contentType: finalFile.type || 'image/jpeg',
           upsert: true,
@@ -585,21 +586,18 @@ export default function MyActivityModal({
       if (uploadErr) throw uploadErr;
 
       const { data: pubData } = supabase.storage
-        .from('contributor-qr')
+        .from('avatars')
         .getPublicUrl(filePath);
 
       const newUrl = pubData.publicUrl;
 
       const { error: updateErr } = await supabase
         .from('profiles')
-        .upsert(
-          {
-            id: currentUser.id,
-            full_name: displayName,
-            avatar_url: newUrl,
-          },
-          { onConflict: 'id' }
-        );
+        .update({
+          full_name: displayName,
+          avatar_url: newUrl,
+        })
+        .eq('id', currentUser.id);
 
       if (updateErr) throw updateErr;
 
@@ -755,7 +753,7 @@ export default function MyActivityModal({
       };
 
       const updates = {
-        id: currentUser.id,
+        tip_public: tipPublic,
         tip_methods: cleanedMethods,
         tip_method_label: primary.label,
         tip_qr_url: primary.qr_url || null,
@@ -765,7 +763,8 @@ export default function MyActivityModal({
 
       const { error } = await supabase
         .from('profiles')
-        .upsert(updates, { onConflict: 'id' });
+        .update(updates)
+        .eq('id', currentUser.id);
 
       if (error) throw error;
 
@@ -1430,6 +1429,25 @@ export default function MyActivityModal({
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500 resize-none"
                 />
               </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tipPublic}
+                  onChange={(e) => setTipPublic(e.target.checked)}
+                  className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-xs text-slate-700 leading-relaxed">
+                  <strong className="block text-slate-900">
+                    {isId
+                      ? 'Tampilkan tombol apresiasi (Tip) ke publik'
+                      : 'Show voluntary tip button publicly'}
+                  </strong>
+                  {isId
+                    ? 'Aktifkan agar link/QR apresiasimu tampil di kartu kontributor & leaderboard.'
+                    : 'Enable to display your tip link/QR on contributor cards and the leaderboard.'}
+                </span>
+              </label>
 
               <button
                 type="submit"

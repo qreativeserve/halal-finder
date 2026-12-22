@@ -513,14 +513,11 @@ export default function App() {
         }
       });
 
-    // Opsional: sinkronkan saved_spot_ids jika kolom tersedia di tabel profiles
+    // Sinkronkan saved_spot_ids lewat RPC privat (Phase 2 RLS)
     supabase
-      .from('profiles')
-      .select('saved_spot_ids')
-      .eq('id', currentUser.id)
-      .maybeSingle()
+      .rpc('get_my_saved_spots')
       .then(({ data, error }) => {
-        if (!isMounted || error || !Array.isArray(data?.saved_spot_ids)) return;
+        if (!isMounted || error || !Array.isArray(data)) return;
         const merged = Array.from(
           new Set([...localSaved, ...data.saved_spot_ids])
         );
