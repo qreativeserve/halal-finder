@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Heart, QrCode, Download, Award, ExternalLink } from 'lucide-react';
+import { Heart, QrCode, Download, Award, ExternalLink, Loader2 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getSafeExternalUrl } from '../utils/urlSafety';
 
@@ -8,6 +8,8 @@ export default function ContributorTipCard({ userId, lang }) {
   const [contributor, setContributor] = useState(null);
   const [isTipOpen, setIsTipOpen] = useState(false);
   const [activeMethodIdx, setActiveMethodIdx] = useState(0);
+  const [signedQrUrls, setSignedQrUrls] = useState({});
+  const [loadingQr, setLoadingQr] = useState(false);
 
   useEffect(() => {
     if (!userId || !isSupabaseConfigured) return;
@@ -25,20 +27,28 @@ export default function ContributorTipCard({ userId, lang }) {
           ? data.tip_methods
           : [];
         const validMethods = rawMethods
-          .filter((m) => m && (m.link || m.qr_url))
+          .filter((m) => m && (m.link || m.qr_url || m.qr_path))
           .map((m, idx) => ({
             id: m.id || `m-${idx}`,
             label: m.label || 'Tip',
             link: m.link || '',
-            qr_url: m.qr_url || '',
+            qr_url:
+              typeof m.qr_url === 'string' && m.qr_url.startsWith('http')
+                ? m.qr_url
+                : '',
+            qr_path: m.qr_path || '',
           }));
 
         if (validMethods.length === 0 && (data.tip_qr_url || data.tip_link)) {
+          const isHttpQr =
+            typeof data.tip_qr_url === 'string' &&
+            data.tip_qr_url.startsWith('http');
           validMethods.push({
             id: 'legacy',
             label: data.tip_method_label || 'QRIS / E-Wallet',
             link: data.tip_link || '',
-            qr_url: data.tip_qr_url || '',
+            qr_url: isHttpQr ? data.tip_qr_url : '',
+            qr_path: !isHttpQr ? data.tip_qr_url || '' : '',
           });
         }
 
@@ -53,15 +63,51 @@ export default function ContributorTipCard({ userId, lang }) {
     };
   }, [userId]);
 
+  const methodsList = contributor?.methods || [];
+  const currentMethod = methodsList[activeMethodIdx] || methodsList[0] || {};
+  const activeQrPath = currentMethod.qr_path || '';
+
+  useEffect(() => {
+    if (!isTipOpen || !contributor?.id || !activeQrPath || signedQrUrls[activeQrPath]) {
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setLoadingQr(true);
+      supabase.functions
+        .invoke('get-tip-qr-url', {
+          body: { contributor_id: contributor.id, qr_path: activeQrPath },
+        })
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (!error && data?.signedUrl) {
+            setSignedQrUrls((prev) => ({ ...prev, [activeQrPath]: data.signedUrl }));
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingQr(false);
+        });
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isTipOpen, contributor?.id, activeQrPath, signedQrUrls]);
+
   if (!contributor) return null;
 
   const methods = contributor.methods || [];
   const activeMethod = methods[activeMethodIdx] || methods[0] || {};
+  const resolvedQrUrl =
+    (activeMethod.qr_path && signedQrUrls[activeMethod.qr_path]) ||
+    activeMethod.qr_url ||
+    '';
 
   const handleDownloadQr = async () => {
-    if (!activeMethod.qr_url) return;
+    if (!resolvedQrUrl) return;
     try {
-      const res = await fetch(activeMethod.qr_url);
+      const res = await fetch(resolvedQrUrl);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -72,7 +118,7 @@ export default function ContributorTipCard({ userId, lang }) {
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      const safeQrUrl = getSafeExternalUrl(activeMethod.qr_url);
+      const safeQrUrl = getSafeExternalUrl(resolvedQrUrl);
       if (safeQrUrl) window.open(safeQrUrl, '_blank', 'noopener,noreferrer');
     }
   };
@@ -161,20 +207,26 @@ export default function ContributorTipCard({ userId, lang }) {
               </p>
             </div>
 
-            {activeMethod.qr_url && (
+            {(resolvedQrUrl || (activeMethod.qr_path && loadingQr)) && (
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 inline-block">
-                <img
-                  src={activeMethod.qr_url}
-                  alt={`${activeMethod.label || 'Tip'} QR Code`}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
-                />
+                {resolvedQrUrl ? (
+                  <img
+                    src={resolvedQrUrl}
+                    alt={`${activeMethod.label || 'Tip'} QR Code`}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-52 h-52 object-contain mx-auto rounded-xl bg-white p-1.5"
+                  />
+                ) : (
+                  <div className="w-52 h-52 flex items-center justify-center rounded-xl bg-white">
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                  </div>
+                )}
               </div>
             )}
 
             <div className="space-y-2">
-              {activeMethod.qr_url && (
+              {resolvedQrUrl && (
                 <button
                   type="button"
                   onClick={handleDownloadQr}
