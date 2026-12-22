@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.halalfinder.global",
+      "sha256_cert_fingerprints": [
+        "62:23:75:A9:3F:42:96:E3:56:B5:55:50:24:5B:34:86:4F:74:78:BC:09:0E:A7:C8:A3:35:41:95:1E:9E:B9:E5"
+      ]
+    }
+  }
+]
